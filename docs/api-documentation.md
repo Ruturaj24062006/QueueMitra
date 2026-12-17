@@ -50,6 +50,42 @@ Errors return:
 - **`GET /api/officer/facilities`** — Lists facilities created by the officer and `APPROVED` facilities assigned via `facility_officers`.
 - **`GET /api/officer/facilities/{id}`** — Returns facility details only if the officer created it or holds an active assignment (`403` otherwise).
 
+- **`POST /api/officer/facilities/{facilityId}/services`** — Creates an active service for an `APPROVED` facility.
+- **`GET /api/officer/facilities/{facilityId}/services`** — Lists all services for an authorized facility.
+- **`PATCH /api/officer/services/{serviceId}`** — Updates permitted service fields (`name`, `description`, `averageServiceMinutes`, `dailyCapacity`, `isActive`).
+- **`DELETE /api/officer/services/{serviceId}`** — Soft-deactivates a service (`is_active = false`).
+- **`PUT /api/officer/facilities/{facilityId}/operating-hours`** — Transactionally saves the 7-day (`MONDAY`–`SUNDAY`) schedule.
+- **`GET /api/officer/facilities/{facilityId}/operating-hours`** — Fetches weekly operating hours.
+
+## Citizen Token Booking Endpoints (`/api/citizen/*`) — `CITIZEN` Role Required
+
+- **`POST /api/citizen/queues/{queueId}/tokens`** — Atomically books a `BOOKED` token using `SELECT ... FOR UPDATE` on the queue row, verifying `OPEN` status, `APPROVED` facility, active service, daily capacity, and no duplicate active token (`409` on duplicate or full/paused/closed).
+- **`GET /api/citizen/tokens`** — Lists the authenticated citizen's tokens with facility, service, and queue status details.
+- **`GET /api/citizen/tokens/{tokenId}`** — Returns token details if owned by the authenticated citizen (`403` otherwise).
+- **`POST /api/citizen/tokens/{tokenId}/cancel`** — Cancels a `BOOKED` token owned by the citizen (`cancelled_at` recorded; token number is never reused).
+- **`GET /api/citizen/tokens/{tokenId}/eta`** — Returns dynamic ETA (`tokensAhead`, `estimatedWaitRangeMinutes`, `estimatedArrivalRange` in `Asia/Kolkata`, `isProvisional`, and `reason`).
+- **`GET /api/citizen/tokens/{tokenId}/arrival-recommendation`** — Combines dynamic queue ETA with Open-Meteo facility weather and winter arrival advisories (falls back to queue ETA if weather is unavailable).
+
+## Officer Queue Management Endpoints (`/api/officer/services/*`, `/api/officer/queues/*`) — `OFFICER` Role Required
+
+- **`POST /api/officer/services/{serviceId}/queue/open`** — Opens today's queue (`Asia/Kolkata` business date) for an active service at an approved facility (idempotent if already `OPEN`).
+- **`GET /api/officer/services/{serviceId}/queue/today`** — Returns today's queue and dashboard summary (`totalTokens`, `completedTokens`, `waitingTokens`, `currentlyServingToken`, `noShowCount`, `cancelledCount`, `currentTokenNumber`, `nextEligibleToken`).
+- **`POST /api/officer/queues/{queueId}/pause`** / **`resume`** / **`close`** — Manages queue state transitions (`CLOSED` queues cannot be resumed).
+- **`POST /api/officer/queues/{queueId}/call-next`** — Atomically locks the queue and selects the next eligible (`ARRIVED` or `BOOKED`) token in `token_number` order, enforcing at most one `SERVING` token per queue.
+- **`GET /api/officer/queues/{queueId}/tokens`** — Lists all tokens in the queue ordered by `token_number`.
+- **`POST /api/officer/queues/{queueId}/tokens/{tokenId}/arrive`** / **`start`** / **`complete`** / **`no-show`** — Executes validated token state transitions with timestamps and `audit_logs`.
+- **`GET /api/officer/queues/{queueId}/eta`** — Returns queue-level ETA metrics (`averageServiceMinutes`, `waitingCount`, next-token wait range).
+- **`GET /api/officer/queues/{queueId}/arrival-overview`** — Returns queue ETA overview alongside facility weather conditions and advisories.
+
+## Public Facility Discovery Endpoints (`/api/public/facilities*`) — Unauthenticated
+
+- **`GET /api/public/facilities?search=&category=&city=&page=1&limit=12`** — Lists `APPROVED` facilities with search, category filter, and pagination.
+- **`GET /api/public/facilities/{facilityId}`** — Returns public details for an `APPROVED` facility.
+- **`GET /api/public/facilities/{facilityId}/services`** — Lists active services for an `APPROVED` facility.
+- **`GET /api/public/facilities/{facilityId}/operating-hours`** — Lists weekly operating hours for an `APPROVED` facility.
+- **`GET /api/public/services/{serviceId}/queue/today`** — Returns today's queue status, `bookingAvailable` flag, `waitingTokensCount`, `currentTokenNumber`, and `dailyCapacity` without exposing private user data.
+- **`GET /api/public/weather?lat=&lon=`** — Served by the dedicated non-VPC `WeatherFunction` Lambda to fetch and cache (10 min) Open-Meteo weather data over HTTPS.
+
 ## Admin Facility Approval Endpoints (`/api/admin/facilities*`) — `ADMIN` Role Required
 
 - **`GET /api/admin/facilities?status=PENDING|APPROVED|REJECTED`** — Lists facilities for review.

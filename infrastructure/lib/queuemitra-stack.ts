@@ -37,6 +37,9 @@ export class QueueMitraStack extends cdk.Stack {
   public readonly accountFunction: lambda.Function;
   public readonly officerFunction: lambda.Function;
   public readonly adminFunction: lambda.Function;
+  public readonly publicFunction: lambda.Function;
+  public readonly citizenFunction: lambda.Function;
+  public readonly weatherFunction: lambda.Function;
   public readonly eventBus: events.EventBus;
   public readonly notificationsTopic: sns.Topic;
 
@@ -326,6 +329,8 @@ export class QueueMitraStack extends cdk.Stack {
 
     this.officerFunction = createApiLambda('Officer', 'officer', 'src/handlers/officer.handler');
     this.adminFunction = createApiLambda('Admin', 'admin', 'src/handlers/admin.handler');
+    this.publicFunction = createApiLambda('Public', 'public', 'src/handlers/public.handler');
+    this.citizenFunction = createApiLambda('Citizen', 'citizen', 'src/handlers/citizen.handler');
 
     const accountIntegration = new HttpLambdaIntegration(
       'AccountIntegration',
@@ -336,6 +341,37 @@ export class QueueMitraStack extends cdk.Stack {
       this.officerFunction
     );
     const adminIntegration = new HttpLambdaIntegration('AdminIntegration', this.adminFunction);
+    const publicIntegration = new HttpLambdaIntegration('PublicIntegration', this.publicFunction);
+    const citizenIntegration = new HttpLambdaIntegration(
+      'CitizenIntegration',
+      this.citizenFunction
+    );
+
+    // Dedicated Weather Lambda (NOT attached to the isolated DB VPC so it can reach Open-Meteo over HTTPS without NAT Gateway)
+    const weatherLogGroup = new logs.LogGroup(this, 'WeatherLogGroup', {
+      logGroupName: `/aws/lambda/queuemitra-${envName}-weather`,
+      retention: isProd ? logs.RetentionDays.ONE_MONTH : logs.RetentionDays.ONE_WEEK,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
+    this.weatherFunction = new lambda.Function(this, 'WeatherFunction', {
+      functionName: `queuemitra-${envName}-weather`,
+      runtime: lambda.Runtime.NODEJS_22_X,
+      handler: 'src/handlers/weather.handler',
+      code: lambda.Code.fromAsset(path.join(__dirname, '../../backend/dist')),
+      timeout: cdk.Duration.seconds(10),
+      memorySize: 256,
+      logGroup: weatherLogGroup,
+      environment: {
+        NODE_ENV: isProd ? 'production' : 'development',
+        AWS_NODEJS_CONNECTION_REUSE_ENABLED: '1',
+      },
+    });
+
+    const weatherIntegration = new HttpLambdaIntegration(
+      'WeatherIntegration',
+      this.weatherFunction
+    );
 
     // Public Account Routes (registration, email confirmation, login, logout)
     this.httpApi.addRoutes({
@@ -378,6 +414,174 @@ export class QueueMitraStack extends cdk.Stack {
       path: '/api/officer/facilities/{id}',
       methods: [apigwv2.HttpMethod.GET],
       integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/officer/facilities/{facilityId}/services',
+      methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.POST],
+      integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/officer/services/{serviceId}',
+      methods: [apigwv2.HttpMethod.PATCH, apigwv2.HttpMethod.DELETE],
+      integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/officer/facilities/{facilityId}/operating-hours',
+      methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.PUT],
+      integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+
+    // Protected Officer Queue Management Routes
+    this.httpApi.addRoutes({
+      path: '/api/officer/services/{serviceId}/queue/open',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/officer/services/{serviceId}/queue/today',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/officer/queues/{queueId}/pause',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/officer/queues/{queueId}/resume',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/officer/queues/{queueId}/close',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/officer/queues/{queueId}/call-next',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/officer/queues/{queueId}/tokens',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/officer/queues/{queueId}/tokens/{tokenId}/arrive',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/officer/queues/{queueId}/tokens/{tokenId}/start',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/officer/queues/{queueId}/tokens/{tokenId}/complete',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/officer/queues/{queueId}/tokens/{tokenId}/no-show',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/officer/queues/{queueId}/eta',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/officer/queues/{queueId}/arrival-overview',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+
+    // Public Facility Discovery Routes (unauthenticated)
+    this.httpApi.addRoutes({
+      path: '/api/public/facilities',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: publicIntegration,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/public/facilities/{facilityId}',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: publicIntegration,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/public/facilities/{facilityId}/services',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: publicIntegration,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/public/facilities/{facilityId}/operating-hours',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: publicIntegration,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/public/services/{serviceId}/queue/today',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: publicIntegration,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/public/weather',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: weatherIntegration,
+    });
+
+    // Protected Citizen Token Booking Routes
+    this.httpApi.addRoutes({
+      path: '/api/citizen/queues/{queueId}/tokens',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: citizenIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/citizen/tokens',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: citizenIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/citizen/tokens/{tokenId}',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: citizenIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/citizen/tokens/{tokenId}/cancel',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: citizenIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/citizen/tokens/{tokenId}/eta',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: citizenIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/citizen/tokens/{tokenId}/arrival-recommendation',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: citizenIntegration,
       authorizer: jwtAuthorizer,
     });
 

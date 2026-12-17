@@ -6,24 +6,17 @@ import { LoginPage } from './pages/auth/LoginPage';
 import { RegisterPage } from './pages/auth/RegisterPage';
 import { AccountPage } from './pages/AccountPage';
 import { OfficerFacilitiesPage } from './pages/officer/OfficerFacilitiesPage';
+import { OfficerQueuePage } from './pages/officer/OfficerQueuePage';
 import { AdminFacilitiesPage } from './pages/admin/AdminFacilitiesPage';
-
-function CitizenPlaceholder() {
-  return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-      <div className="rounded-xl border border-slate-800 bg-slate-900 p-8 text-center">
-        <h1 className="text-xl font-semibold text-white">Citizen Portal</h1>
-        <p className="mt-2 text-sm text-slate-400">Protected citizen route ready for upcoming steps.</p>
-      </div>
-    </main>
-  );
-}
+import { DiscoverFacilitiesPage } from './pages/public/DiscoverFacilitiesPage';
+import { MyTokensPage } from './pages/citizen/MyTokensPage';
 
 export function App() {
   return (
     <AuthProvider>
       <Routes>
         <Route path="/" element={<LandingPage />} />
+        <Route path="/facilities" element={<DiscoverFacilitiesPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route
@@ -38,7 +31,15 @@ export function App() {
           path="/citizen"
           element={
             <ProtectedRoute allowedRoles={['CITIZEN']}>
-              <CitizenPlaceholder />
+              <MyTokensPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/citizen/tokens"
+          element={
+            <ProtectedRoute allowedRoles={['CITIZEN']}>
+              <MyTokensPage />
             </ProtectedRoute>
           }
         />
@@ -47,6 +48,14 @@ export function App() {
           element={
             <ProtectedRoute allowedRoles={['OFFICER']}>
               <OfficerFacilitiesPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/officer/queues"
+          element={
+            <ProtectedRoute allowedRoles={['OFFICER']}>
+              <OfficerQueuePage />
             </ProtectedRoute>
           }
         />

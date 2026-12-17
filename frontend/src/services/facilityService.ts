@@ -4,10 +4,15 @@ import type {
   CreateFacilityPayload,
   Facility,
   FacilityApprovalStatus,
+  FacilityCategory,
+  FacilityServiceItem,
+  OperatingHourEntry,
+  PaginatedPublicFacilities,
+  PublicFacilitySummary,
 } from '../types/facility';
 
 export const facilityService = {
-  // Officer endpoints
+  // Officer facility endpoints
   async registerFacility(payload: CreateFacilityPayload): Promise<Facility> {
     const res = await apiClient.post<ApiEnvelope<Facility>>(
       '/api/officer/facilities',
@@ -21,6 +26,115 @@ export const facilityService = {
       '/api/officer/facilities'
     );
     return res.data.data.facilities;
+  },
+
+  // Officer service endpoints
+  async listFacilityServices(facilityId: string): Promise<FacilityServiceItem[]> {
+    const res = await apiClient.get<ApiEnvelope<{ services: FacilityServiceItem[] }>>(
+      `/api/officer/facilities/${facilityId}/services`
+    );
+    return res.data.data.services;
+  },
+
+  async createService(
+    facilityId: string,
+    payload: {
+      name: string;
+      description?: string;
+      averageServiceMinutes: number;
+      dailyCapacity: number;
+    }
+  ): Promise<FacilityServiceItem> {
+    const res = await apiClient.post<ApiEnvelope<FacilityServiceItem>>(
+      `/api/officer/facilities/${facilityId}/services`,
+      payload
+    );
+    return res.data.data;
+  },
+
+  async updateService(
+    serviceId: string,
+    payload: {
+      name?: string;
+      description?: string | null;
+      averageServiceMinutes?: number;
+      dailyCapacity?: number;
+      isActive?: boolean;
+    }
+  ): Promise<FacilityServiceItem> {
+    const res = await apiClient.patch<ApiEnvelope<FacilityServiceItem>>(
+      `/api/officer/services/${serviceId}`,
+      payload
+    );
+    return res.data.data;
+  },
+
+  async deactivateService(serviceId: string): Promise<FacilityServiceItem> {
+    const res = await apiClient.delete<ApiEnvelope<FacilityServiceItem>>(
+      `/api/officer/services/${serviceId}`
+    );
+    return res.data.data;
+  },
+
+  // Officer operating hours endpoints
+  async getOperatingHours(facilityId: string): Promise<OperatingHourEntry[]> {
+    const res = await apiClient.get<ApiEnvelope<{ operatingHours: OperatingHourEntry[] }>>(
+      `/api/officer/facilities/${facilityId}/operating-hours`
+    );
+    return res.data.data.operatingHours;
+  },
+
+  async saveOperatingHours(
+    facilityId: string,
+    hours: OperatingHourEntry[]
+  ): Promise<OperatingHourEntry[]> {
+    const res = await apiClient.put<ApiEnvelope<{ operatingHours: OperatingHourEntry[] }>>(
+      `/api/officer/facilities/${facilityId}/operating-hours`,
+      { hours }
+    );
+    return res.data.data.operatingHours;
+  },
+
+  // Public discovery endpoints
+  async listPublicFacilities(params?: {
+    search?: string;
+    category?: FacilityCategory | '';
+    page?: number;
+    limit?: number;
+  }): Promise<PaginatedPublicFacilities> {
+    const res = await apiClient.get<ApiEnvelope<PaginatedPublicFacilities>>(
+      '/api/public/facilities',
+      {
+        params: {
+          ...(params?.search ? { search: params.search } : {}),
+          ...(params?.category ? { category: params.category } : {}),
+          page: params?.page ?? 1,
+          limit: params?.limit ?? 12,
+        },
+      }
+    );
+    return res.data.data;
+  },
+
+  async getPublicFacility(facilityId: string): Promise<PublicFacilitySummary> {
+    const res = await apiClient.get<ApiEnvelope<PublicFacilitySummary>>(
+      `/api/public/facilities/${facilityId}`
+    );
+    return res.data.data;
+  },
+
+  async listPublicFacilityServices(facilityId: string): Promise<FacilityServiceItem[]> {
+    const res = await apiClient.get<ApiEnvelope<{ services: FacilityServiceItem[] }>>(
+      `/api/public/facilities/${facilityId}/services`
+    );
+    return res.data.data.services;
+  },
+
+  async getPublicFacilityOperatingHours(facilityId: string): Promise<OperatingHourEntry[]> {
+    const res = await apiClient.get<ApiEnvelope<{ operatingHours: OperatingHourEntry[] }>>(
+      `/api/public/facilities/${facilityId}/operating-hours`
+    );
+    return res.data.data.operatingHours;
   },
 
   // Admin endpoints

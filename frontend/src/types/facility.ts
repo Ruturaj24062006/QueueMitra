@@ -9,6 +9,15 @@ export type FacilityCategory =
 export type FacilityApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 export type FacilityOperatingStatus = 'OPEN' | 'CLOSED' | 'PAUSED';
 
+export type DayOfWeek =
+  | 'MONDAY'
+  | 'TUESDAY'
+  | 'WEDNESDAY'
+  | 'THURSDAY'
+  | 'FRIDAY'
+  | 'SATURDAY'
+  | 'SUNDAY';
+
 export interface Facility {
   id: string;
   name: string;
@@ -43,4 +52,49 @@ export interface CreateFacilityPayload {
   postalCode: string;
   latitude?: number;
   longitude?: number;
+}
+
+export interface FacilityServiceItem {
+  id: string;
+  facilityId: string;
+  name: string;
+  description: string | null;
+  averageServiceMinutes: number;
+  dailyCapacity: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OperatingHourEntry {
+  id?: string;
+  facilityId?: string;
+  dayOfWeek: DayOfWeek;
+  openingTime: string | null;
+  closingTime: string | null;
+  isClosed: boolean;
+}
+
+export interface PublicFacilitySummary {
+  id: string;
+  name: string;
+  category: FacilityCategory;
+  description: string | null;
+  address: string;
+  city: string;
+  state: string;
+  postalCode: string;
+  latitude: number | null;
+  longitude: number | null;
+  operatingStatus: FacilityOperatingStatus;
+}
+
+export interface PaginatedPublicFacilities {
+  facilities: PublicFacilitySummary[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
 }

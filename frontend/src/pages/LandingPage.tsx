@@ -17,6 +17,12 @@ export function LandingPage() {
         </p>
 
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <Link
+            to="/facilities"
+            className="rounded-lg border border-sky-500/40 bg-sky-500/10 px-5 py-2.5 text-sm font-medium text-sky-300 hover:bg-sky-500/20 transition"
+          >
+            Discover Facilities
+          </Link>
           {isAuthenticated && user ? (
             <Link
               to="/account"

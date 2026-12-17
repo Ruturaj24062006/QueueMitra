@@ -32,6 +32,17 @@ Because the MVP VPC uses `natGateways: 0` to save ~$32/month in idle NAT Gateway
   2. Authenticated `ADMIN` users review pending facilities and approve (`POST /api/admin/facilities/{id}/approve`) or reject with a reason (`POST /api/admin/facilities/{id}/reject`) inside PostgreSQL transactions with `audit_logs` entries.
   3. Officer access to approved facilities is governed by ownership (`created_by`) or active `facility_officers` assignments.
 
+- **Dynamic Queue ETA Engine (`backend/src/algorithms/eta.ts`)**:
+  - Formula: `estimated_wait = current_service_remaining + (tokens_ahead × average_service_duration)` using `Asia/Kolkata` timestamps.
+  - Historical average uses `completed_at - serving_at` across `COMPLETED` tokens when `sampleCount >= 3`, falling back to `services.average_service_minutes` (marked `isProvisional: true`) otherwise.
+  - Uncertainty range applies a ±20% margin (minimum ±2 minutes when wait > 0).
+  - `PAUSED` and `CLOSED` queues return `estimatedWaitMinutes: null` with a clear explanation; `CANCELLED`, `COMPLETED`, and `NO_SHOW` tokens are excluded from `tokensAhead`.
+
+- **Winter-Aware Arrival Intelligence (`backend/src/weather/`, `backend/src/algorithms/arrival.ts`)**:
+  - **Weather Provider**: Open-Meteo (`https://api.open-meteo.com/v1/forecast`, `Asia/Kolkata` timezone) behind `WeatherProvider` interface with 10-minute in-memory caching per coordinate pair.
+  - **Networking**: Dedicated `WeatherFunction` Lambda runs **outside** the isolated database VPC so it can reach Open-Meteo over HTTPS with `natGateways: 0`, while DB-connected Lambdas remain in `PRIVATE_ISOLATED` subnets.
+  - **Arrival Logic**: Preserves the original queue ETA and applies product-level winter thresholds (`lowApparentTempC: 10`, `veryLowApparentTempC: 5`, `poorVisibilityMeters: 1000`, `rainPrecipitationMm: 0.5`, `strongWindKmh: 30`) to generate advisories and a modest arrival window adjustment when travel-impacting weather is detected. Falls back cleanly to standard queue ETA when coordinates or weather data are unavailable.
+
 ## 4. Backend Request–Response Flow
 
 1. **API Gateway** receives the HTTP request and validates the **Cognito JWT** on protected routes.
