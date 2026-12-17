@@ -5,11 +5,11 @@
 QueueMitra is deployed in **ap-south-1 (Mumbai)** using **AWS CDK (TypeScript)**:
 
 - **Amazon Cognito**: User Pool, Web App Client, and RBAC groups (`ADMIN`, `OFFICER`, `CITIZEN`).
-- **Amazon API Gateway HTTP API**: Public `GET /health` route and a Cognito JWT authorizer prepared for `/api/account/*`, `/api/citizen/*`, `/api/officer/*`, and `/api/admin/*`.
-- **AWS Lambda (Node.js 22)**: Serverless API and job handlers with least-privilege IAM roles and CloudWatch Log Groups.
-- **Amazon VPC**: 2 Availability Zones with Public and Private Isolated subnets (`natGateways: 0` to avoid idle NAT costs in the MVP).
-- **Amazon RDS PostgreSQL 16**: Placed in Private Isolated subnets (`publiclyAccessible: false`), encrypted at rest, and reachable on port `5432` **only** from the backend Lambda security group.
-- **AWS Secrets Manager**: Auto-generates and stores the RDS `queuemitra_admin` credentials.
+- **Amazon API Gateway HTTP API**: Public `GET /health` and `/api/public/*` routes, stage-level and route-level throttling, and a Cognito JWT authorizer for `/api/account/*`, `/api/citizen/*`, `/api/officer/*`, and `/api/admin/*`.
+- **AWS Lambda (Node.js 22)**: 8 `NodejsFunction` (`esbuild`-bundled) handlers (`HealthCheck`, `Account`, `Officer`, `Citizen`, `Admin`, `Public` inside `PRIVATE_ISOLATED` subnets; `Weather` and `CognitoAdmin` outside the VPC) with least-privilege IAM roles and CloudWatch Log Groups.
+- **Amazon VPC**: 2 Availability Zones with Public and Private Isolated subnets (`natGateways: 0`) plus a **Secrets Manager Interface VPC Endpoint** so isolated DB Lambdas retrieve secrets without NAT Gateways.
+- **Amazon RDS PostgreSQL 16**: Placed in Private Isolated subnets (`publiclyAccessible: false`), encrypted at rest, TLS-verified via packaged `rds-global-bundle.pem` (`rejectUnauthorized: true`), and reachable on port `5432` **only** from the backend Lambda security group.
+- **AWS Secrets Manager**: Auto-generates and stores RDS credentials plus `InternalSyncSecret` (HMAC-SHA256 key binding `AdminFunction` -> `CognitoAdminFunction` officer group sync tickets).
 - **Amazon EventBridge & Amazon SNS**: EventBus and Notification Topic foundations for scheduled jobs and optional alerts.
 - **Amazon CloudWatch**: Lambda logs, API Gateway access logs, and RDS PostgreSQL logs/metrics.
 

@@ -124,7 +124,7 @@ export async function approveOfficerHandler(
   deps: AdminHandlerDeps = {}
 ): Promise<APIGatewayProxyStructuredResultV2> {
   try {
-    const { dbUser } = await resolveAdmin(event, deps);
+    const { authUser, dbUser } = await resolveAdmin(event, deps);
     const officerId = parseWithSchema(uuidSchema, event.pathParameters?.officerId);
     const skipInVpcCognito = !deps.cognito && process.env.SKIP_IN_VPC_COGNITO === 'true';
     const cognito = skipInVpcCognito ? undefined : (deps.cognito ?? createCognitoService());
@@ -132,6 +132,7 @@ export async function approveOfficerHandler(
     const officer = await approveFn(officerId, dbUser.id, cognito);
     const cognitoSyncTicket = await signCognitoSyncTicket({
       adminUserId: dbUser.id,
+      adminSub: authUser.userId,
       officerId,
       email: officer.email,
       action: 'ADD',
@@ -167,7 +168,7 @@ export async function updateOfficerStatusHandler(
   deps: AdminHandlerDeps = {}
 ): Promise<APIGatewayProxyStructuredResultV2> {
   try {
-    const { dbUser } = await resolveAdmin(event, deps);
+    const { authUser, dbUser } = await resolveAdmin(event, deps);
     const officerId = parseWithSchema(uuidSchema, event.pathParameters?.officerId);
     const { isActive } = parseWithSchema(updateOfficerStatusSchema, parseJsonBody(event.body));
     const skipInVpcCognito = !deps.cognito && process.env.SKIP_IN_VPC_COGNITO === 'true';
@@ -179,6 +180,7 @@ export async function updateOfficerStatusHandler(
     const cognitoSyncTicket = targetEmail
       ? await signCognitoSyncTicket({
           adminUserId: dbUser.id,
+          adminSub: authUser.userId,
           officerId,
           email: targetEmail,
           action: isActive ? 'ADD' : 'REMOVE',

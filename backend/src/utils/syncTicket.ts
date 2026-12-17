@@ -4,6 +4,7 @@ import { ForbiddenError } from './errors.js';
 
 export interface SyncTicketClaims {
   adminUserId: string;
+  adminSub: string;
   officerId: string;
   email: string;
   action: 'ADD' | 'REMOVE';
@@ -12,6 +13,20 @@ export interface SyncTicketClaims {
 }
 
 let cachedSecret: string | null = null;
+const consumedNonces = new Map<string, number>();
+
+export function clearSyncTicketCachesForTest(): void {
+  cachedSecret = null;
+  consumedNonces.clear();
+}
+
+function pruneExpiredNonces(now: number): void {
+  for (const [nonce, exp] of consumedNonces.entries()) {
+    if (exp <= now) {
+      consumedNonces.delete(nonce);
+    }
+  }
+}
 
 async function resolveInternalSyncSecret(): Promise<string> {
   if (cachedSecret) return cachedSecret;
@@ -67,7 +82,7 @@ export async function signCognitoSyncTicket(
 
 export async function verifyCognitoSyncTicket(
   ticket: string,
-  expected: { email: string; action: 'ADD' | 'REMOVE' }
+  expected: { adminSub: string; email: string; action: 'ADD' | 'REMOVE'; officerId?: string }
 ): Promise<SyncTicketClaims> {
   const parts = ticket.split('.');
   if (parts.length !== 2) {
@@ -96,8 +111,17 @@ export async function verifyCognitoSyncTicket(
     throw new ForbiddenError('Malformed Cognito sync authorization ticket');
   }
 
-  if (typeof claims.exp !== 'number' || claims.exp <= Date.now()) {
+  const now = Date.now();
+  if (typeof claims.exp !== 'number' || claims.exp <= now) {
     throw new ForbiddenError('Cognito sync authorization ticket has expired');
+  }
+
+  if (typeof claims.adminSub !== 'string' || claims.adminSub !== expected.adminSub) {
+    throw new ForbiddenError('Cognito sync authorization ticket does not match caller');
+  }
+
+  if (expected.officerId && claims.officerId !== expected.officerId) {
+    throw new ForbiddenError('Cognito sync authorization ticket does not match target officer');
   }
 
   if (
@@ -107,6 +131,16 @@ export async function verifyCognitoSyncTicket(
   ) {
     throw new ForbiddenError('Cognito sync authorization ticket does not match target operation');
   }
+
+  if (typeof claims.nonce !== 'string' || claims.nonce.length === 0) {
+    throw new ForbiddenError('Cognito sync authorization ticket is missing nonce');
+  }
+
+  pruneExpiredNonces(now);
+  if (consumedNonces.has(claims.nonce)) {
+    throw new ForbiddenError('Cognito sync authorization ticket has already been used');
+  }
+  consumedNonces.set(claims.nonce, claims.exp);
 
   return claims;
 }

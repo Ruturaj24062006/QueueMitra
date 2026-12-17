@@ -7,7 +7,11 @@ import {
 } from '../../backend/src/repositories/adminRepo.js';
 import { handler as cognitoAdminHandler } from '../../backend/src/handlers/cognitoAdmin.js';
 import { ConflictError, ForbiddenError } from '../../backend/src/utils/errors.js';
-import { signCognitoSyncTicket } from '../../backend/src/utils/syncTicket.js';
+import {
+  clearSyncTicketCachesForTest,
+  signCognitoSyncTicket,
+  verifyCognitoSyncTicket,
+} from '../../backend/src/utils/syncTicket.js';
 
 const OFFICER_ID = '990e8400-e29b-41d4-a716-446655440004';
 const ADMIN_ID = '110e8400-e29b-41d4-a716-446655440001';
@@ -15,6 +19,7 @@ const ADMIN_ID = '110e8400-e29b-41d4-a716-446655440001';
 describe('Step 14.1: Cognito Networking & Cross-System Consistency', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    clearSyncTicketCachesForTest();
   });
 
   it('prevents self-approval and logs Cognito failure without activating DB user', async () => {
@@ -157,6 +162,7 @@ describe('Step 14.1: Cognito Networking & Cross-System Consistency', () => {
   it('enforces ADMIN role and valid HMAC syncTicket on non-VPC CognitoAdminFunction', async () => {
     const validTicket = await signCognitoSyncTicket({
       adminUserId: ADMIN_ID,
+      adminSub: 'sub-adm',
       officerId: OFFICER_ID,
       email: 'vikram@example.in',
       action: 'ADD',
@@ -176,8 +182,8 @@ describe('Step 14.1: Cognito Networking & Cross-System Consistency', () => {
     });
     expect(denied.statusCode).toBe(403);
 
-    // Direct call with ADMIN JWT but missing or mismatched syncTicket is rejected
-    const tamperedTicketEvent = {
+    // Direct call with ADMIN JWT but mismatched email is rejected
+    const wrongEmailEvent = {
       body: JSON.stringify({
         email: 'arbitrary@example.in',
         action: 'ADD',
@@ -190,11 +196,27 @@ describe('Step 14.1: Cognito Networking & Cross-System Consistency', () => {
       },
     } as unknown as APIGatewayProxyEventV2WithJWTAuthorizer;
 
-    const tamperedRes = await cognitoAdminHandler(tamperedTicketEvent, {
+    const wrongEmailRes = await cognitoAdminHandler(wrongEmailEvent, {
       cognito: { addUserToGroup: vi.fn(), removeUserFromGroup: vi.fn() },
     });
-    expect(tamperedRes.statusCode).toBe(403);
+    expect(wrongEmailRes.statusCode).toBe(403);
 
+    // Wrong Admin JWT subject is rejected
+    const wrongAdminEvent = {
+      body: JSON.stringify({ email: 'vikram@example.in', action: 'ADD', syncTicket: validTicket }),
+      requestContext: {
+        authorizer: {
+          jwt: { claims: { sub: 'sub-other-admin', 'cognito:groups': ['ADMIN'] }, scopes: [] },
+        },
+      },
+    } as unknown as APIGatewayProxyEventV2WithJWTAuthorizer;
+
+    const wrongAdminRes = await cognitoAdminHandler(wrongAdminEvent, {
+      cognito: { addUserToGroup: vi.fn(), removeUserFromGroup: vi.fn() },
+    });
+    expect(wrongAdminRes.statusCode).toBe(403);
+
+    // Valid ticket + matching Admin sub succeeds once
     const adminEvent = {
       body: JSON.stringify({ email: 'vikram@example.in', action: 'ADD', syncTicket: validTicket }),
       requestContext: {
@@ -210,5 +232,96 @@ describe('Step 14.1: Cognito Networking & Cross-System Consistency', () => {
     });
     expect(okRes.statusCode).toBe(200);
     expect(addSpy).toHaveBeenCalledWith('vikram@example.in', 'OFFICER');
+
+    // Replay of the same ticket on the same container is rejected
+    const replayRes = await cognitoAdminHandler(adminEvent, {
+      cognito: { addUserToGroup: addSpy, removeUserFromGroup: vi.fn() },
+    });
+    expect(replayRes.statusCode).toBe(403);
+  });
+
+  it('rejects tampered, expired, wrong-officer, wrong-action tickets and missing production secret', async () => {
+    const ticket = await signCognitoSyncTicket({
+      adminUserId: ADMIN_ID,
+      adminSub: 'sub-adm',
+      officerId: OFFICER_ID,
+      email: 'vikram@example.in',
+      action: 'ADD',
+    });
+
+    // Tampered signature
+    const [payloadB64, sigB64] = ticket.split('.');
+    const tamperedSig = `${payloadB64}.${sigB64.slice(0, -2)}AA`;
+    await expect(
+      verifyCognitoSyncTicket(tamperedSig, {
+        adminSub: 'sub-adm',
+        email: 'vikram@example.in',
+        action: 'ADD',
+      })
+    ).rejects.toThrow(ForbiddenError);
+
+    // Expired ticket
+    const expiredTicket = await signCognitoSyncTicket(
+      {
+        adminUserId: ADMIN_ID,
+        adminSub: 'sub-adm',
+        officerId: OFFICER_ID,
+        email: 'vikram@example.in',
+        action: 'ADD',
+      },
+      -5
+    );
+    await expect(
+      verifyCognitoSyncTicket(expiredTicket, {
+        adminSub: 'sub-adm',
+        email: 'vikram@example.in',
+        action: 'ADD',
+      })
+    ).rejects.toThrow(ForbiddenError);
+
+    // Wrong officerId
+    await expect(
+      verifyCognitoSyncTicket(ticket, {
+        adminSub: 'sub-adm',
+        email: 'vikram@example.in',
+        action: 'ADD',
+        officerId: '00000000-0000-4000-8000-000000000099',
+      })
+    ).rejects.toThrow(ForbiddenError);
+
+    // Wrong action
+    await expect(
+      verifyCognitoSyncTicket(ticket, {
+        adminSub: 'sub-adm',
+        email: 'vikram@example.in',
+        action: 'REMOVE',
+      })
+    ).rejects.toThrow(ForbiddenError);
+
+    // Missing secret in production fails closed
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevArn = process.env.INTERNAL_SYNC_SECRET_ARN;
+    const prevSecret = process.env.INTERNAL_SYNC_SECRET;
+    try {
+      clearSyncTicketCachesForTest();
+      process.env.NODE_ENV = 'production';
+      delete process.env.INTERNAL_SYNC_SECRET_ARN;
+      delete process.env.INTERNAL_SYNC_SECRET;
+
+      await expect(
+        signCognitoSyncTicket({
+          adminUserId: ADMIN_ID,
+          adminSub: 'sub-adm',
+          officerId: OFFICER_ID,
+          email: 'vikram@example.in',
+          action: 'ADD',
+        })
+      ).rejects.toThrow(/INTERNAL_SYNC_SECRET_ARN or INTERNAL_SYNC_SECRET is required/i);
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv;
+      if (prevArn !== undefined) process.env.INTERNAL_SYNC_SECRET_ARN = prevArn;
+      if (prevSecret !== undefined) process.env.INTERNAL_SYNC_SECRET = prevSecret;
+      clearSyncTicketCachesForTest();
+    }
   });
 });

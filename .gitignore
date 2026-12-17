@@ -35,6 +35,7 @@ yarn-error.log*
 # Secrets & credentials
 secrets/
 *.pem
+!backend/certs/rds-global-bundle.pem
 *.key
 *.crt
 .aws/

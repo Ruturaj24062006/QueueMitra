@@ -45,7 +45,11 @@ export async function handler(
   try {
     const admin = authorizeRequest(event, ['ADMIN']);
     const { email, action, syncTicket } = parseWithSchema(syncGroupSchema, parseJsonBody(event.body));
-    const ticketClaims = await verifyCognitoSyncTicket(syncTicket, { email, action });
+    const ticketClaims = await verifyCognitoSyncTicket(syncTicket, {
+      adminSub: admin.userId,
+      email,
+      action,
+    });
     const cognito = deps.cognito ?? createCognitoService();
 
     if (action === 'ADD') {

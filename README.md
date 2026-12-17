@@ -7,7 +7,7 @@ QueueMitra is an AWS-powered public service queue management platform for India 
 - `frontend/` — React 18 + TypeScript + Vite + Tailwind CSS web application
 - `backend/` — Node.js 22 + TypeScript AWS Lambda handlers, middleware, validators, and PostgreSQL (`pg`) database pool
 - `infrastructure/` — AWS CDK (TypeScript) infrastructure-as-code (`ap-south-1`): VPC, RDS PostgreSQL, Secrets Manager, Cognito, API Gateway HTTP API, Lambda, EventBridge, SNS, CloudWatch
-- `tests/` — Unit, integration, and end-to-end test suites (Vitest + React Testing Library)
+- `tests/` — Unit, integration (including live PostgreSQL 16 concurrency tests), and Playwright browser E2E suites
 - `docs/` — Architecture, database, API, deployment, and demo documentation
 
 ## Local Development Setup
@@ -19,10 +19,17 @@ QueueMitra is an AWS-powered public service queue management platform for India 
 ## Quick Commands
 
 ```bash
-# Backend typecheck, build, and unit tests
+# Backend typecheck, build, unit tests, and integration tests
 npm run check:backend
 npm run build:backend
-npm test
+npm run test:unit
+npm run test:integration
+
+# Live PostgreSQL 16 concurrency tests & Playwright E2E tests (requires Docker Desktop)
+npm run db:test:up
+$env:RUN_LIVE_PG_TESTS = "true"; npm run test:live-db
+npm run test:e2e
+npm run db:test:down
 
 # Database migrations and demo seed (requires local PostgreSQL or configured DB env)
 npm run db:migrate:status
