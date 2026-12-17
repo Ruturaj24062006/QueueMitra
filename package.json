@@ -1,0 +1,24 @@
+{
+  "name": "queuemitra",
+  "version": "0.1.0",
+  "private": true,
+  "description": "QueueMitra — Winter-Aware Public Service Queue Management Platform",
+  "scripts": {
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build:frontend": "npm --prefix frontend run build",
+    "preview:frontend": "npm --prefix frontend run preview",
+    "check:backend": "npm --prefix backend run typecheck",
+    "build:backend": "npm --prefix backend run build",
+    "typecheck": "npm --prefix frontend run typecheck && npm --prefix backend run typecheck && npm --prefix infrastructure run typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "cdk:synth": "npm --prefix infrastructure run synth",
+    "cdk:diff": "npm --prefix infrastructure run diff",
+    "cdk:deploy": "npm --prefix infrastructure run deploy"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.3.0",
+    "vitest": "^3.1.1"
+  }
+}
