@@ -1,2 +1,131 @@
-// DynamoDB client configuration (to be implemented in Step 2+)
-export {};
+import {
+  GetSecretValueCommand,
+  SecretsManagerClient,
+} from '@aws-sdk/client-secrets-manager';
+import { Pool, type PoolConfig, type QueryResult, type QueryResultRow } from 'pg';
+import { getEnv } from '../config/env.js';
+import { logger } from '../utils/logger.js';
+
+interface RdsSecretPayload {
+  username: string;
+  password: string;
+  host?: string;
+  port?: number;
+  dbname?: string;
+}
+
+let cachedPool: Pool | null = null;
+let poolInitPromise: Promise<Pool> | null = null;
+
+async function fetchDbCredentialsFromSecretsManager(
+  secretArn: string,
+  region: string
+): Promise<RdsSecretPayload> {
+  const client = new SecretsManagerClient({ region });
+  const response = await client.send(new GetSecretValueCommand({ SecretId: secretArn }));
+
+  if (!response.SecretString) {
+    throw new Error('Database secret string is empty in Secrets Manager');
+  }
+
+  const parsed = JSON.parse(response.SecretString) as Partial<RdsSecretPayload>;
+  if (!parsed.username || !parsed.password) {
+    throw new Error('Database secret is missing required username or password');
+  }
+
+  return {
+    username: parsed.username,
+    password: parsed.password,
+    host: parsed.host,
+    port: parsed.port,
+    dbname: parsed.dbname,
+  };
+}
+
+async function buildPoolConfig(): Promise<PoolConfig> {
+  const env = getEnv();
+
+  let host = env.DATABASE_HOST;
+  let port = env.DATABASE_PORT;
+  let database = env.DATABASE_NAME;
+  let user = env.DATABASE_USER;
+  let password = env.DATABASE_PASSWORD;
+  let useSsl = env.NODE_ENV === 'production';
+
+  if (env.DATABASE_SECRET_ARN) {
+    const secret = await fetchDbCredentialsFromSecretsManager(
+      env.DATABASE_SECRET_ARN,
+      env.AWS_REGION
+    );
+    host = host ?? secret.host;
+    port = secret.port ?? port;
+    database = secret.dbname ?? database;
+    user = secret.username;
+    password = secret.password;
+    useSsl = true;
+  }
+
+  if (!host || !user || !password) {
+    throw new Error(
+      'Incomplete PostgreSQL configuration. Provide DATABASE_SECRET_ARN or local DATABASE_HOST, DATABASE_USER, and DATABASE_PASSWORD.'
+    );
+  }
+
+  return {
+    host,
+    port,
+    database,
+    user,
+    password,
+    // Keep pool size small per Lambda execution environment to avoid exhausting RDS max_connections
+    max: 5,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 5_000,
+    ssl: useSsl ? { rejectUnauthorized: false } : false,
+  };
+}
+
+/**
+ * Returns a shared PostgreSQL connection pool reused across warm AWS Lambda invocations.
+ * Never logs database credentials or creates a new pool per request.
+ */
+export async function getPool(): Promise<Pool> {
+  if (cachedPool) {
+    return cachedPool;
+  }
+
+  if (!poolInitPromise) {
+    poolInitPromise = (async () => {
+      const config = await buildPoolConfig();
+      const pool = new Pool(config);
+
+      pool.on('error', (err) => {
+        logger.error('Unexpected PostgreSQL pool error', {
+          errorMessage: err.message,
+        });
+      });
+
+      cachedPool = pool;
+      return pool;
+    })().finally(() => {
+      poolInitPromise = null;
+    });
+  }
+
+  return poolInitPromise;
+}
+
+export async function query<T extends QueryResultRow = QueryResultRow>(
+  text: string,
+  params?: readonly unknown[]
+): Promise<QueryResult<T>> {
+  const pool = await getPool();
+  return pool.query<T>(text, params ? [...params] : undefined);
+}
+
+export async function closePool(): Promise<void> {
+  if (cachedPool) {
+    await cachedPool.end();
+    cachedPool = null;
+  }
+}
