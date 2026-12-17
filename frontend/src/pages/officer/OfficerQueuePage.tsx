@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Play, Pause, Square, Megaphone, RefreshCw, ArrowLeft } from 'lucide-react';
+import { NotificationBell } from '../../components/notifications/NotificationBell';
 import { facilityService } from '../../services/facilityService';
 import { queueService } from '../../services/queueService';
 import type { ArrivalRecommendation, TokenEta } from '../../services/citizenService';
@@ -133,14 +134,17 @@ export function OfficerQueuePage() {
             <h1 className="mt-1 text-2xl font-bold text-white">Officer Queue Dashboard</h1>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void refreshQueue()}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-200 hover:bg-slate-800"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Refresh
-          </button>
+          <div className="flex items-center gap-3">
+            <NotificationBell />
+            <button
+              type="button"
+              onClick={() => void refreshQueue()}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-200 hover:bg-slate-800"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </button>
+          </div>
         </header>
 
         <div className="grid gap-4 sm:grid-cols-2">

@@ -57,6 +57,13 @@ Errors return:
 - **`PUT /api/officer/facilities/{facilityId}/operating-hours`** — Transactionally saves the 7-day (`MONDAY`–`SUNDAY`) schedule.
 - **`GET /api/officer/facilities/{facilityId}/operating-hours`** — Fetches weekly operating hours.
 
+## Notification Endpoints (`/api/notifications*`) — Authenticated (All Roles)
+
+- **`GET /api/notifications?page=1&limit=20`** — Returns paginated in-app notifications and `unreadCount` for the authenticated user.
+- **`GET /api/notifications/unread-count`** — Returns `{ unreadCount }` for the authenticated user.
+- **`PATCH /api/notifications/{notificationId}/read`** — Marks a single owned notification as read (`403` if owned by another user).
+- **`PATCH /api/notifications/read-all`** — Marks all unread notifications as read for the authenticated user.
+
 ## Citizen Token Booking Endpoints (`/api/citizen/*`) — `CITIZEN` Role Required
 
 - **`POST /api/citizen/queues/{queueId}/tokens`** — Atomically books a `BOOKED` token using `SELECT ... FOR UPDATE` on the queue row, verifying `OPEN` status, `APPROVED` facility, active service, daily capacity, and no duplicate active token (`409` on duplicate or full/paused/closed).
@@ -80,11 +87,13 @@ Errors return:
 ## Public Facility Discovery Endpoints (`/api/public/facilities*`) — Unauthenticated
 
 - **`GET /api/public/facilities?search=&category=&city=&page=1&limit=12`** — Lists `APPROVED` facilities with search, category filter, and pagination.
+- **`GET /api/public/facilities/alternatives?serviceId=&latitude=&longitude=&city=&radiusKm=25&limit=5`** — Recommends open, approved alternative facilities offering the same active service with available token capacity, ranked by approximate Haversine distance (when coordinates are supplied) and estimated queue wait. Never saves or logs citizen coordinates or auto-transfers tokens.
 - **`GET /api/public/facilities/{facilityId}`** — Returns public details for an `APPROVED` facility.
 - **`GET /api/public/facilities/{facilityId}/services`** — Lists active services for an `APPROVED` facility.
 - **`GET /api/public/facilities/{facilityId}/operating-hours`** — Lists weekly operating hours for an `APPROVED` facility.
 - **`GET /api/public/services/{serviceId}/queue/today`** — Returns today's queue status, `bookingAvailable` flag, `waitingTokensCount`, `currentTokenNumber`, and `dailyCapacity` without exposing private user data.
 - **`GET /api/public/weather?lat=&lon=`** — Served by the dedicated non-VPC `WeatherFunction` Lambda to fetch and cache (10 min) Open-Meteo weather data over HTTPS.
+- **`POST /api/public/weather/arrival`** — Served by the non-VPC `WeatherFunction` Lambda; accepts `{ eta, latitude, longitude }`, fetches Open-Meteo weather server-side, and returns the combined `ArrivalRecommendationResult` without exposing RDS Lambdas to external internet calls.
 
 ## Admin Facility Approval Endpoints (`/api/admin/facilities*`) — `ADMIN` Role Required
 

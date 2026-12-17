@@ -14,6 +14,12 @@ import {
   updateUserProfile,
   type UserProfileRecord,
 } from '../repositories/userRepo.js';
+import {
+  getUnreadNotificationCount,
+  listUserNotifications,
+  markAllNotificationsAsRead,
+  markNotificationAsRead,
+} from '../repositories/notificationRepo.js';
 import { createCognitoService, type CognitoService } from '../services/cognitoAuth.js';
 import { NotFoundError, UnauthorizedError, ValidationError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
@@ -24,7 +30,7 @@ import {
   registerSchema,
   updateProfileSchema,
 } from '../validators/account.js';
-import { parseWithSchema } from '../validators/common.js';
+import { paginationSchema, parseWithSchema, uuidSchema } from '../validators/common.js';
 
 export interface AccountHandlerDeps {
   cognito?: CognitoService;
@@ -35,6 +41,10 @@ export interface AccountHandlerDeps {
   requireActiveUser?: (
     event: APIGatewayProxyEventV2WithJWTAuthorizer
   ) => Promise<AuthorizedUserContext>;
+  listUserNotifications?: typeof listUserNotifications;
+  getUnreadNotificationCount?: typeof getUnreadNotificationCount;
+  markNotificationAsRead?: typeof markNotificationAsRead;
+  markAllNotificationsAsRead?: typeof markAllNotificationsAsRead;
 }
 
 function parseJsonBody(rawBody: string | undefined): unknown {
@@ -219,6 +229,97 @@ export async function updateMeHandler(
   }
 }
 
+export async function listNotificationsHandler(
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  deps: AccountHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const resolveUser =
+      deps.requireActiveUser ??
+      ((ev: APIGatewayProxyEventV2WithJWTAuthorizer) =>
+        requireActiveUser(ev, undefined, { findUser: deps.findUserByCognitoSub }));
+    const { dbUser } = await resolveUser(event);
+
+    const parsed = parseWithSchema(
+      paginationSchema,
+      event.queryStringParameters ?? {}
+    );
+    const listFn = deps.listUserNotifications ?? listUserNotifications;
+    const result = await listFn(dbUser.id, {
+      page: parsed.page ?? 1,
+      limit: parsed.limit ?? 20,
+    });
+
+    return ok(result, 'Notifications fetched successfully');
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
+export async function unreadCountHandler(
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  deps: AccountHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const resolveUser =
+      deps.requireActiveUser ??
+      ((ev: APIGatewayProxyEventV2WithJWTAuthorizer) =>
+        requireActiveUser(ev, undefined, { findUser: deps.findUserByCognitoSub }));
+    const { dbUser } = await resolveUser(event);
+
+    const countFn = deps.getUnreadNotificationCount ?? getUnreadNotificationCount;
+    const unreadCount = await countFn(dbUser.id);
+
+    return ok({ unreadCount }, 'Unread notification count fetched successfully');
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
+export async function markNotificationReadHandler(
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  deps: AccountHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const resolveUser =
+      deps.requireActiveUser ??
+      ((ev: APIGatewayProxyEventV2WithJWTAuthorizer) =>
+        requireActiveUser(ev, undefined, { findUser: deps.findUserByCognitoSub }));
+    const { dbUser } = await resolveUser(event);
+
+    const notificationId = parseWithSchema(
+      uuidSchema,
+      event.pathParameters?.notificationId
+    );
+    const markFn = deps.markNotificationAsRead ?? markNotificationAsRead;
+    const notification = await markFn(notificationId, dbUser.id);
+
+    return ok(notification, 'Notification marked as read');
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
+export async function markAllNotificationsReadHandler(
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  deps: AccountHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const resolveUser =
+      deps.requireActiveUser ??
+      ((ev: APIGatewayProxyEventV2WithJWTAuthorizer) =>
+        requireActiveUser(ev, undefined, { findUser: deps.findUserByCognitoSub }));
+    const { dbUser } = await resolveUser(event);
+
+    const markAllFn = deps.markAllNotificationsAsRead ?? markAllNotificationsAsRead;
+    const result = await markAllFn(dbUser.id);
+
+    return ok(result, 'All notifications marked as read');
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
 function formatProfileResponse(user: UserProfileRecord) {
   return {
     id: user.id,
@@ -255,6 +356,18 @@ export async function handler(
   }
   if (method === 'PATCH' && path.endsWith('/me')) {
     return updateMeHandler(event, deps);
+  }
+  if (method === 'GET' && path.endsWith('/notifications/unread-count')) {
+    return unreadCountHandler(event, deps);
+  }
+  if (method === 'GET' && path.endsWith('/notifications')) {
+    return listNotificationsHandler(event, deps);
+  }
+  if (method === 'PATCH' && path.endsWith('/notifications/read-all')) {
+    return markAllNotificationsReadHandler(event, deps);
+  }
+  if (method === 'PATCH' && /\/notifications\/[^/]+\/read$/.test(path)) {
+    return markNotificationReadHandler(event, deps);
   }
 
   return fromError(new NotFoundError('Account endpoint not found'));

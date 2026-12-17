@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Building2, CheckCircle2, Clock, Plus, PowerOff, XCircle } from 'lucide-react';
+import { NotificationBell } from '../../components/notifications/NotificationBell';
 import { facilityService } from '../../services/facilityService';
 import type {
   DayOfWeek,
@@ -203,12 +204,15 @@ export function OfficerFacilitiesPage() {
               </p>
             </div>
           </div>
-          <Link
-            to="/officer/queues"
-            className="rounded-lg bg-sky-500 px-4 py-2 text-sm font-medium text-slate-950 hover:bg-sky-400 transition"
-          >
-            Queue Dashboard
-          </Link>
+          <div className="flex items-center gap-3">
+            <NotificationBell />
+            <Link
+              to="/officer/queues"
+              className="rounded-lg bg-sky-500 px-4 py-2 text-sm font-medium text-slate-950 hover:bg-sky-400 transition"
+            >
+              Queue Dashboard
+            </Link>
+          </div>
         </header>
 
         {error && (

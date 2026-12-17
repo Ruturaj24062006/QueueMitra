@@ -1,7 +1,11 @@
 import { apiClient } from './api';
 import type { ApiEnvelope } from '../types/auth';
 import type { QueueDashboardData, QueueRecord, TokenRecord } from '../types/queue';
-import type { ArrivalRecommendation, TokenEta } from './citizenService';
+import {
+  enrichArrivalWithWeather,
+  type ArrivalRecommendation,
+  type TokenEta,
+} from './citizenService';
 
 export const queueService = {
   async openTodayQueue(serviceId: string): Promise<QueueRecord> {
@@ -92,6 +96,6 @@ export const queueService = {
     const res = await apiClient.get<ApiEnvelope<ArrivalRecommendation>>(
       `/api/officer/queues/${queueId}/arrival-overview`
     );
-    return res.data.data;
+    return enrichArrivalWithWeather(res.data.data);
   },
 };

@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { LogOut, User } from 'lucide-react';
+import { NotificationBell } from '../components/notifications/NotificationBell';
 import { useAuth } from '../context/AuthContext';
 
 export function AccountPage() {
@@ -27,9 +28,12 @@ export function AccountPage() {
             </div>
           </div>
 
-          <span className="rounded-full bg-sky-500/15 px-3 py-1 text-xs font-medium text-sky-300">
-            {user.role}
-          </span>
+          <div className="flex items-center gap-3">
+            <NotificationBell />
+            <span className="rounded-full bg-sky-500/15 px-3 py-1 text-xs font-medium text-sky-300">
+              {user.role}
+            </span>
+          </div>
         </div>
 
         <dl className="mt-4 space-y-2 text-sm">

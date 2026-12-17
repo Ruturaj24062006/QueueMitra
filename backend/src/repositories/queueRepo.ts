@@ -1,5 +1,9 @@
 import type { QueryResult, QueryResultRow } from 'pg';
 import { query, withTransaction } from './db.js';
+import {
+  createInAppNotification,
+  notifyActiveQueueCitizens,
+} from './notificationRepo.js';
 import type { QueueStatus, TokenStatus } from '../types.js';
 import { getBusinessDateIST } from '../utils/date.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../utils/errors.js';
@@ -356,6 +360,11 @@ export async function pauseQueue(
     );
 
     await writeQueueAuditLog(client, officerUserId, 'QUEUE_PAUSED', 'QUEUE', queueId, {});
+    await notifyActiveQueueCitizens(client, queueId, {
+      title: 'Queue Temporarily Paused',
+      message: 'Your active queue has been paused by the counter officer.',
+      notificationType: 'QUEUE_PAUSED',
+    });
     return mapQueueRow(updated.rows[0]);
   });
 }
@@ -401,6 +410,11 @@ export async function closeQueue(
     );
 
     await writeQueueAuditLog(client, officerUserId, 'QUEUE_CLOSED', 'QUEUE', queueId, {});
+    await notifyActiveQueueCitizens(client, queueId, {
+      title: 'Queue Closed for Today',
+      message: 'Your active queue has been closed for today.',
+      notificationType: 'QUEUE_CLOSED',
+    });
     return mapQueueRow(updated.rows[0]);
   });
 }
@@ -483,6 +497,13 @@ export async function callNextToken(
       tokenNumber: nextToken.token_number,
     });
 
+    await createInAppNotification(client, {
+      userId: nextToken.citizen_user_id,
+      title: `Token #${nextToken.token_number} Called`,
+      message: `Please proceed to the counter—token #${nextToken.token_number} is now being served.`,
+      notificationType: 'TOKEN_CALLED',
+    });
+
     return { calledToken: mapTokenRow(updatedTokenRes.rows[0]) };
   });
 }
@@ -522,6 +543,13 @@ export async function markTokenArrived(
     await writeQueueAuditLog(client, officerUserId, 'TOKEN_ARRIVED', 'TOKEN', tokenId, {
       queueId,
       tokenNumber: token.token_number,
+    });
+
+    await createInAppNotification(client, {
+      userId: token.citizen_user_id,
+      title: `Arrival Confirmed (#${token.token_number})`,
+      message: `Your arrival for token #${token.token_number} has been recorded.`,
+      notificationType: 'TOKEN_ARRIVED',
     });
 
     return mapTokenRow(updated.rows[0]);
@@ -584,6 +612,13 @@ export async function startTokenService(
       tokenNumber: token.token_number,
     });
 
+    await createInAppNotification(client, {
+      userId: token.citizen_user_id,
+      title: `Service Started (#${token.token_number})`,
+      message: `Service has started for your token #${token.token_number}.`,
+      notificationType: 'SERVICE_STARTED',
+    });
+
     return mapTokenRow(updated.rows[0]);
   });
 }
@@ -623,6 +658,13 @@ export async function completeTokenService(
     await writeQueueAuditLog(client, officerUserId, 'TOKEN_COMPLETED', 'TOKEN', tokenId, {
       queueId,
       tokenNumber: token.token_number,
+    });
+
+    await createInAppNotification(client, {
+      userId: token.citizen_user_id,
+      title: `Service Completed (#${token.token_number})`,
+      message: `Your service for token #${token.token_number} is complete.`,
+      notificationType: 'SERVICE_COMPLETED',
     });
 
     return mapTokenRow(updated.rows[0]);
@@ -668,6 +710,13 @@ export async function markTokenNoShow(
     await writeQueueAuditLog(client, officerUserId, 'TOKEN_NO_SHOW', 'TOKEN', tokenId, {
       queueId,
       tokenNumber: token.token_number,
+    });
+
+    await createInAppNotification(client, {
+      userId: token.citizen_user_id,
+      title: `Token #${token.token_number} Marked No-Show`,
+      message: `Token #${token.token_number} was marked as no-show by the officer.`,
+      notificationType: 'TOKEN_NO_SHOW',
     });
 
     return mapTokenRow(updated.rows[0]);

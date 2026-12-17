@@ -403,6 +403,32 @@ export class QueueMitraStack extends cdk.Stack {
       authorizer: jwtAuthorizer,
     });
 
+    // Protected Notification Routes (all authenticated roles via AccountFunction)
+    this.httpApi.addRoutes({
+      path: '/api/notifications',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: accountIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/notifications/unread-count',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: accountIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/notifications/read-all',
+      methods: [apigwv2.HttpMethod.PATCH],
+      integration: accountIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/notifications/{notificationId}/read',
+      methods: [apigwv2.HttpMethod.PATCH],
+      integration: accountIntegration,
+      authorizer: jwtAuthorizer,
+    });
+
     // Protected Officer Facility Routes
     this.httpApi.addRoutes({
       path: '/api/officer/facilities',
@@ -522,6 +548,11 @@ export class QueueMitraStack extends cdk.Stack {
       integration: publicIntegration,
     });
     this.httpApi.addRoutes({
+      path: '/api/public/facilities/alternatives',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: publicIntegration,
+    });
+    this.httpApi.addRoutes({
       path: '/api/public/facilities/{facilityId}',
       methods: [apigwv2.HttpMethod.GET],
       integration: publicIntegration,
@@ -544,6 +575,11 @@ export class QueueMitraStack extends cdk.Stack {
     this.httpApi.addRoutes({
       path: '/api/public/weather',
       methods: [apigwv2.HttpMethod.GET],
+      integration: weatherIntegration,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/public/weather/arrival',
+      methods: [apigwv2.HttpMethod.POST],
       integration: weatherIntegration,
     });
 

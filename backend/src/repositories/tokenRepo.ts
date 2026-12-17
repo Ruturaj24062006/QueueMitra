@@ -1,5 +1,9 @@
 import type { QueryResult, QueryResultRow } from 'pg';
 import { query, withTransaction } from './db.js';
+import {
+  createInAppNotification,
+  notifyFacilityOfficers,
+} from './notificationRepo.js';
 import type { QueueStatus, TokenStatus } from '../types.js';
 import {
   ConflictError,
@@ -207,6 +211,19 @@ export async function bookTokenInQueue(
         tokenNumber: allocatedNumber,
       });
 
+      await createInAppNotification(client, {
+        userId: citizenUserId,
+        title: `Token #${allocatedNumber} Booked`,
+        message: `Your queue token #${allocatedNumber} has been booked.`,
+        notificationType: 'TOKEN_BOOKED',
+      });
+
+      await notifyFacilityOfficers(client, q.facility_id, {
+        title: `New Token #${allocatedNumber} Booked`,
+        message: `A citizen booked token #${allocatedNumber} in your queue.`,
+        notificationType: 'NEW_TOKEN_BOOKED',
+      });
+
       return token;
     } catch (err: unknown) {
       const code =
@@ -320,6 +337,19 @@ export async function cancelCitizenToken(
     await writeTokenAuditLog(client, citizenUserId, 'TOKEN_CANCELLED', tokenId, {
       queueId: token.queue_id,
       tokenNumber: token.token_number,
+    });
+
+    await createInAppNotification(client, {
+      userId: citizenUserId,
+      title: `Token #${token.token_number} Cancelled`,
+      message: `Your token #${token.token_number} has been cancelled.`,
+      notificationType: 'TOKEN_CANCELLED',
+    });
+
+    await notifyFacilityOfficers(client, token.facility_id, {
+      title: `Token #${token.token_number} Cancelled`,
+      message: `Token #${token.token_number} was cancelled by the citizen.`,
+      notificationType: 'TOKEN_CANCELLED_BY_CITIZEN',
     });
 
     return mapCitizenToken(updated.rows[0]);

@@ -1,15 +1,26 @@
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
+import { z } from 'zod';
 import {
+  findAlternativeFacilities,
   getPublicFacilityById,
   getPublicFacilityOperatingHours,
   getPublicServiceQueueToday,
   listPublicFacilities,
   listPublicFacilityServices,
 } from '../repositories/publicRepo.js';
-import { NotFoundError } from '../utils/errors.js';
+import { NotFoundError, ValidationError } from '../utils/errors.js';
 import { fromError, ok } from '../utils/response.js';
 import { parseWithSchema, uuidSchema } from '../validators/common.js';
 import { publicFacilitiesQuerySchema } from '../validators/service.js';
+
+const alternativesQuerySchema = z.object({
+  serviceId: uuidSchema,
+  latitude: z.coerce.number().min(-90).max(90).optional(),
+  longitude: z.coerce.number().min(-180).max(180).optional(),
+  city: z.string().trim().max(100).optional(),
+  radiusKm: z.coerce.number().min(1).max(100).default(25),
+  limit: z.coerce.number().int().min(1).max(20).default(5),
+});
 
 export interface PublicHandlerDeps {
   listPublicFacilities?: typeof listPublicFacilities;
@@ -17,6 +28,7 @@ export interface PublicHandlerDeps {
   listPublicFacilityServices?: typeof listPublicFacilityServices;
   getPublicFacilityOperatingHours?: typeof getPublicFacilityOperatingHours;
   getPublicServiceQueueToday?: typeof getPublicServiceQueueToday;
+  findAlternativeFacilities?: typeof findAlternativeFacilities;
 }
 
 export async function listPublicFacilitiesHandler(
@@ -96,6 +108,44 @@ export async function getPublicServiceQueueTodayHandler(
   }
 }
 
+export async function listAlternativeFacilitiesHandler(
+  event: APIGatewayProxyEventV2,
+  deps: PublicHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const q = parseWithSchema(
+      alternativesQuerySchema,
+      event.queryStringParameters ?? {}
+    );
+
+    if (
+      (q.latitude !== undefined && q.longitude === undefined) ||
+      (q.longitude !== undefined && q.latitude === undefined)
+    ) {
+      throw new ValidationError('Both latitude and longitude must be provided together');
+    }
+
+    const findFn = deps.findAlternativeFacilities ?? findAlternativeFacilities;
+    const result = await findFn({
+      serviceId: q.serviceId,
+      latitude: q.latitude,
+      longitude: q.longitude,
+      city: q.city,
+      radiusKm: q.radiusKm,
+      limit: q.limit,
+    });
+
+    return ok(
+      result,
+      result.alternatives.length > 0
+        ? 'Alternative facilities found'
+        : 'No open alternative facilities with available tokens were found'
+    );
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
 export async function handler(
   event: APIGatewayProxyEventV2,
   deps: PublicHandlerDeps = {}
@@ -105,6 +155,9 @@ export async function handler(
 
   if (method === 'GET' && path.endsWith('/facilities')) {
     return listPublicFacilitiesHandler(event, deps);
+  }
+  if (method === 'GET' && path.endsWith('/facilities/alternatives')) {
+    return listAlternativeFacilitiesHandler(event, deps);
   }
   if (method === 'GET' && /\/facilities\/[^/]+\/services$/.test(path)) {
     return listPublicFacilityServicesHandler(event, deps);

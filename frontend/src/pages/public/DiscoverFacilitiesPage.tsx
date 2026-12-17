@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, MapPin, Search, Ticket } from 'lucide-react';
+import { CheckCircle2, Compass, MapPin, Navigation, Search, Ticket } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import {
   citizenService,
@@ -38,6 +38,11 @@ export function DiscoverFacilitiesPage() {
   const [loading, setLoading] = useState(true);
 
   const [bookingServiceId, setBookingServiceId] = useState<string | null>(null);
+  const [alternatives, setAlternatives] = useState<
+    Awaited<ReturnType<typeof facilityService.findAlternativeFacilities>> | null
+  >(null);
+  const [altLoading, setAltLoading] = useState(false);
+  const [userCoords, setUserCoords] = useState<{ lat: number; lon: number } | null>(null);
   const [bookedConfirmation, setBookedConfirmation] = useState<{
     token: CitizenToken;
     serviceName: string;
@@ -63,6 +68,7 @@ export function DiscoverFacilitiesPage() {
     setSelected(facility);
     setBookedConfirmation(null);
     setBookingError(null);
+    setAlternatives(null);
 
     const [svcList, hrList] = await Promise.all([
       facilityService.listPublicFacilityServices(facility.id),
@@ -86,6 +92,36 @@ export function DiscoverFacilitiesPage() {
       if (entry) map[entry[0]] = entry[1];
     }
     setAvailability(map);
+  }
+
+  async function handleFindAlternatives(svc: FacilityServiceItem) {
+    setAltLoading(true);
+    setBookingError(null);
+    try {
+      const res = await facilityService.findAlternativeFacilities({
+        serviceId: svc.id,
+        latitude: userCoords?.lat,
+        longitude: userCoords?.lon,
+        city: !userCoords && selected ? selected.city : undefined,
+      });
+      setAlternatives(res);
+    } catch {
+      setBookingError('Unable to search alternative facilities right now.');
+    } finally {
+      setAltLoading(false);
+    }
+  }
+
+  function handleRequestLocation() {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserCoords({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+      },
+      () => {
+        setUserCoords(null);
+      }
+    );
   }
 
   async function handleBook(svc: FacilityServiceItem) {
@@ -167,6 +203,14 @@ export function DiscoverFacilitiesPage() {
             className="rounded-lg bg-sky-500 px-4 py-2 text-sm font-medium text-slate-950 hover:bg-sky-400"
           >
             Search
+          </button>
+          <button
+            type="button"
+            onClick={handleRequestLocation}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-200 hover:bg-slate-800"
+          >
+            <Navigation className="h-3.5 w-3.5 text-sky-400" />
+            {userCoords ? 'Location Enabled' : 'Use My Location (Optional)'}
           </button>
         </div>
 
@@ -267,33 +311,107 @@ export function DiscoverFacilitiesPage() {
                               </p>
                             )}
 
-                            {q?.bookingAvailable ? (
-                              isAuthenticated && user?.role === 'CITIZEN' ? (
-                                <button
-                                  type="button"
-                                  disabled={bookingServiceId === svc.id}
-                                  onClick={() => void handleBook(svc)}
-                                  className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-medium text-slate-950 hover:bg-sky-400 disabled:opacity-50"
-                                >
-                                  {bookingServiceId === svc.id ? 'Booking...' : 'Book Token'}
-                                </button>
+                            <div className="flex flex-wrap items-center gap-3 pt-1">
+                              {q?.bookingAvailable ? (
+                                isAuthenticated && user?.role === 'CITIZEN' ? (
+                                  <button
+                                    type="button"
+                                    disabled={bookingServiceId === svc.id}
+                                    onClick={() => void handleBook(svc)}
+                                    className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-medium text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+                                  >
+                                    {bookingServiceId === svc.id ? 'Booking...' : 'Book Token'}
+                                  </button>
+                                ) : (
+                                  <Link
+                                    to="/login"
+                                    className="inline-block text-sky-400 hover:underline"
+                                  >
+                                    Sign in as Citizen to book →
+                                  </Link>
+                                )
                               ) : (
-                                <Link
-                                  to="/login"
-                                  className="inline-block text-sky-400 hover:underline"
-                                >
-                                  Sign in as Citizen to book →
-                                </Link>
-                              )
-                            ) : (
-                              <p className="text-slate-500">Booking currently unavailable</p>
-                            )}
+                                <p className="text-slate-500">Booking currently unavailable</p>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => void handleFindAlternatives(svc)}
+                                className="inline-flex items-center gap-1 text-xs text-sky-300 hover:underline"
+                              >
+                                <Compass className="h-3.5 w-3.5" />
+                                Find nearby alternatives
+                              </button>
+                            </div>
                           </li>
                         );
                       })}
                     </ul>
                   )}
                 </div>
+
+                {(altLoading || alternatives) && (
+                  <div className="border-t border-slate-800 pt-4 space-y-3">
+                    <h3 className="text-sm font-semibold text-sky-300">
+                      Alternative Facilities
+                      {alternatives ? ` for ${alternatives.requestedServiceName}` : ''}
+                    </h3>
+                    {altLoading ? (
+                      <p className="text-xs text-slate-400">Searching open alternatives...</p>
+                    ) : alternatives && alternatives.alternatives.length === 0 ? (
+                      <p className="text-xs text-slate-400">
+                        No open alternative facilities with available tokens were found.
+                      </p>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {alternatives?.alternatives.map((alt) => (
+                          <div
+                            key={alt.facilityId}
+                            className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs space-y-1.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <p className="font-semibold text-white">{alt.facilityName}</p>
+                                <p className="text-slate-400">
+                                  {alt.category} · {alt.city}, {alt.state}
+                                </p>
+                              </div>
+                              <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
+                                {alt.tokensAvailable} left
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {alt.explanations.map((exp) => (
+                                <span
+                                  key={exp}
+                                  className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300"
+                                >
+                                  {exp}
+                                </span>
+                              ))}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const match = facilities.find((f) => f.id === alt.facilityId);
+                                if (match) {
+                                  void selectFacility(match);
+                                } else {
+                                  void facilityService
+                                    .getPublicFacility(alt.facilityId)
+                                    .then((f) => selectFacility(f));
+                                }
+                              }}
+                              className="mt-1 inline-block text-sky-400 hover:underline"
+                            >
+                              View Facility &amp; Book →
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div>
                   <h3 className="text-sm font-semibold text-white">Operating Hours</h3>

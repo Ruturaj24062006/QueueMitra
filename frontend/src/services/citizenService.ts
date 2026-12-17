@@ -74,6 +74,38 @@ export interface ArrivalRecommendation {
   reason: string;
   isProvisional: boolean;
   lastWeatherUpdatedAt: string | null;
+  facilityCoordinates?: {
+    latitude: number | null;
+    longitude: number | null;
+  };
+}
+
+export async function enrichArrivalWithWeather(
+  base: ArrivalRecommendation
+): Promise<ArrivalRecommendation> {
+  const coords = base.facilityCoordinates;
+  if (
+    !coords ||
+    typeof coords.latitude !== 'number' ||
+    typeof coords.longitude !== 'number'
+  ) {
+    return base;
+  }
+
+  try {
+    const weatherRes = await apiClient.post<ApiEnvelope<ArrivalRecommendation>>(
+      '/api/public/weather/arrival',
+      {
+        eta: base.queueEta,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+      }
+    );
+    return weatherRes.data.data;
+  } catch {
+    // Graceful fallback: return the original queue ETA with weatherAvailable: false
+    return base;
+  }
 }
 
 export const citizenService = {
@@ -124,6 +156,6 @@ export const citizenService = {
     const res = await apiClient.get<ApiEnvelope<ArrivalRecommendation>>(
       `/api/citizen/tokens/${tokenId}/arrival-recommendation`
     );
-    return res.data.data;
+    return enrichArrivalWithWeather(res.data.data);
   },
 };

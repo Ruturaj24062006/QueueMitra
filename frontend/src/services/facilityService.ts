@@ -137,6 +137,41 @@ export const facilityService = {
     return res.data.data.operatingHours;
   },
 
+  async findAlternativeFacilities(params: {
+    serviceId: string;
+    latitude?: number;
+    longitude?: number;
+    city?: string;
+    radiusKm?: number;
+    limit?: number;
+  }): Promise<{
+    requestedServiceName: string;
+    isDistanceBased: boolean;
+    alternatives: Array<{
+      facilityId: string;
+      facilityName: string;
+      category: FacilityCategory;
+      address: string;
+      city: string;
+      state: string;
+      postalCode: string;
+      serviceId: string;
+      serviceName: string;
+      queueId: string;
+      queueStatus: string;
+      approximateDistanceKm: number | null;
+      distanceLabel: string;
+      tokensAvailable: number;
+      eta: {
+        estimatedWaitRangeMinutes: { min: number; max: number } | null;
+      } | null;
+      explanations: string[];
+    }>;
+  }> {
+    const res = await apiClient.get('/api/public/facilities/alternatives', { params });
+    return res.data.data;
+  },
+
   // Admin endpoints
   async listAdminFacilities(status?: FacilityApprovalStatus): Promise<Facility[]> {
     const res = await apiClient.get<ApiEnvelope<{ facilities: Facility[] }>>(

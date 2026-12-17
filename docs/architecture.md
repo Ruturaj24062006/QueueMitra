@@ -40,8 +40,17 @@ Because the MVP VPC uses `natGateways: 0` to save ~$32/month in idle NAT Gateway
 
 - **Winter-Aware Arrival Intelligence (`backend/src/weather/`, `backend/src/algorithms/arrival.ts`)**:
   - **Weather Provider**: Open-Meteo (`https://api.open-meteo.com/v1/forecast`, `Asia/Kolkata` timezone) behind `WeatherProvider` interface with 10-minute in-memory caching per coordinate pair.
-  - **Networking**: Dedicated `WeatherFunction` Lambda runs **outside** the isolated database VPC so it can reach Open-Meteo over HTTPS with `natGateways: 0`, while DB-connected Lambdas remain in `PRIVATE_ISOLATED` subnets.
+  - **Networking**: Dedicated `WeatherFunction` Lambda runs **outside** the isolated database VPC so it can reach Open-Meteo over HTTPS with `natGateways: 0`, while DB-connected Lambdas remain in `PRIVATE_ISOLATED` subnets and never call Open-Meteo. Citizen and officer UIs fetch trusted `queueEta` + `facilityCoordinates` from RDS Lambdas and enrich via `POST /api/public/weather/arrival` on `WeatherFunction`.
   - **Arrival Logic**: Preserves the original queue ETA and applies product-level winter thresholds (`lowApparentTempC: 10`, `veryLowApparentTempC: 5`, `poorVisibilityMeters: 1000`, `rainPrecipitationMm: 0.5`, `strongWindKmh: 30`) to generate advisories and a modest arrival window adjustment when travel-impacting weather is detected. Falls back cleanly to standard queue ETA when coordinates or weather data are unavailable.
+
+- **In-App Notifications (`backend/src/repositories/notificationRepo.ts`)**:
+  - Reuses the PostgreSQL `notifications` table (`channel = 'IN_APP'`, `delivery_status = 'SENT'`, `read_at`).
+  - Notifications are inserted inside the same `withTransaction()` client as token booking, cancellation, queue pause/close, call-next, arrival, start, completion, and no-show operations—guaranteeing atomicity without nested transactions.
+
+- **Smart Alternative Facility Discovery (`backend/src/algorithms/alternatives.ts`)**:
+  - Filters strictly for `APPROVED`, `OPEN` facilities with active matching services, `OPEN` queues, and remaining `daily_capacity`.
+  - Uses Haversine straight-line distance (`calculateHaversineDistanceKm`) only for the current request when optional browser geolocation is granted (never saved or logged), falling back to manual city search otherwise.
+  - Ranks by `waitMinutes + distanceKm * 3` (or `waitMinutes` without coordinates) and requires explicit citizen selection before booking via the standard transactional flow.
 
 ## 4. Backend Request–Response Flow
 

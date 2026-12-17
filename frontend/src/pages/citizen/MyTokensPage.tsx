@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Clock, CloudSnow, Ticket, XCircle } from 'lucide-react';
+import { NotificationBell } from '../../components/notifications/NotificationBell';
 import {
   citizenService,
   type ArrivalRecommendation,
@@ -129,12 +130,15 @@ export function MyTokensPage() {
               <p className="text-sm text-slate-400">Track live ETA, today&apos;s bookings, and past visits</p>
             </div>
           </div>
-          <Link
-            to="/facilities"
-            className="rounded-lg bg-sky-500 px-4 py-2 text-sm font-medium text-slate-950 hover:bg-sky-400"
-          >
-            Book New Token
-          </Link>
+          <div className="flex items-center gap-3">
+            <NotificationBell />
+            <Link
+              to="/facilities"
+              className="rounded-lg bg-sky-500 px-4 py-2 text-sm font-medium text-slate-950 hover:bg-sky-400"
+            >
+              Book New Token
+            </Link>
+          </div>
         </header>
 
         {error && (

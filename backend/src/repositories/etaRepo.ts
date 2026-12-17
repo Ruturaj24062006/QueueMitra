@@ -10,7 +10,7 @@ import {
 } from '../algorithms/eta.js';
 import type { QueueStatus, TokenStatus } from '../types.js';
 import { ForbiddenError, NotFoundError } from '../utils/errors.js';
-import { defaultWeatherService, isValidCoordinates, type WeatherService } from '../weather/weatherService.js';
+import { isValidCoordinates } from '../weather/weatherService.js';
 
 interface QueueContextRow {
   queue_id: string;
@@ -165,12 +165,18 @@ export async function getOfficerQueueEta(
   });
 }
 
+export interface ArrivalBasePayload extends ArrivalRecommendationResult {
+  facilityCoordinates: {
+    latitude: number | null;
+    longitude: number | null;
+  };
+}
+
 export async function getCitizenArrivalRecommendation(
   tokenId: string,
   citizenUserId: string,
-  weatherSvc: Pick<WeatherService, 'getWeather'> = defaultWeatherService,
   now: Date = new Date()
-): Promise<ArrivalRecommendationResult> {
+): Promise<ArrivalBasePayload> {
   const tokenRes = await query<
     CitizenTokenLookupRow & { latitude: string | number | null; longitude: string | number | null }
   >(
@@ -230,22 +236,27 @@ export async function getCitizenArrivalRecommendation(
   const lat = target.latitude !== null ? Number(target.latitude) : null;
   const lon = target.longitude !== null ? Number(target.longitude) : null;
   const hasCoords = isValidCoordinates(lat, lon);
-  const weather = hasCoords ? await weatherSvc.getWeather(lat, lon) : null;
 
-  return computeArrivalRecommendation({
+  // DB-connected Lambdas run inside PRIVATE_ISOLATED subnets (0 NAT) and never call Open-Meteo directly.
+  // Weather enrichment is performed by the dedicated non-VPC WeatherFunction.
+  const base = computeArrivalRecommendation({
     eta,
-    weather,
+    weather: null,
     hasFacilityCoordinates: hasCoords,
     now,
   });
+
+  return {
+    ...base,
+    facilityCoordinates: { latitude: lat, longitude: lon },
+  };
 }
 
 export async function getOfficerArrivalOverview(
   queueId: string,
   officerUserId: string,
-  weatherSvc: Pick<WeatherService, 'getWeather'> = defaultWeatherService,
   now: Date = new Date()
-): Promise<ArrivalRecommendationResult> {
+): Promise<ArrivalBasePayload> {
   const qRes = await query<
     QueueContextRow & { latitude: string | number | null; longitude: string | number | null }
   >(
@@ -302,12 +313,16 @@ export async function getOfficerArrivalOverview(
   const lat = q.latitude !== null ? Number(q.latitude) : null;
   const lon = q.longitude !== null ? Number(q.longitude) : null;
   const hasCoords = isValidCoordinates(lat, lon);
-  const weather = hasCoords ? await weatherSvc.getWeather(lat, lon) : null;
 
-  return computeArrivalRecommendation({
+  const base = computeArrivalRecommendation({
     eta,
-    weather,
+    weather: null,
     hasFacilityCoordinates: hasCoords,
     now,
   });
+
+  return {
+    ...base,
+    facilityCoordinates: { latitude: lat, longitude: lon },
+  };
 }
