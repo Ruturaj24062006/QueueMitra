@@ -1,5 +1,9 @@
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { USER_ROLES, type AuthenticatedUser, type UserRole } from '../types.js';
+import {
+  findUserByCognitoSub,
+  type UserProfileRecord,
+} from '../repositories/userRepo.js';
 import { ForbiddenError, UnauthorizedError } from '../utils/errors.js';
 
 type JwtClaims = Record<string, string | number | boolean | string[] | undefined>;
@@ -97,4 +101,46 @@ export function authorizeRequest(
     requireRole(user, allowedRoles);
   }
   return user;
+}
+
+export interface AuthorizedUserContext {
+  authUser: AuthenticatedUser;
+  dbUser: UserProfileRecord;
+}
+
+export interface ActiveUserDeps {
+  findUser?: (cognitoSub: string) => Promise<UserProfileRecord | null>;
+}
+
+/**
+ * Verifies trusted API Gateway JWT claims, loads the PostgreSQL user profile,
+ * rejects disabled/pending accounts, and enforces role permissions.
+ */
+export async function requireActiveUser(
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  allowedRoles?: readonly UserRole[],
+  deps: ActiveUserDeps = {}
+): Promise<AuthorizedUserContext> {
+  const authUser = extractAuthenticatedUser(event);
+  const lookup = deps.findUser ?? findUserByCognitoSub;
+  const dbUser = await lookup(authUser.userId);
+
+  if (!dbUser) {
+    throw new UnauthorizedError('User profile is not registered in QueueMitra');
+  }
+
+  if (!dbUser.isActive) {
+    throw new ForbiddenError('Account is disabled or pending administrator approval');
+  }
+
+  if (allowedRoles && allowedRoles.length > 0) {
+    requireRole(authUser, allowedRoles);
+    if (!allowedRoles.includes(dbUser.role)) {
+      throw new ForbiddenError(
+        `Account role ${dbUser.role} is not authorized to access this resource`
+      );
+    }
+  }
+
+  return { authUser, dbUser };
 }

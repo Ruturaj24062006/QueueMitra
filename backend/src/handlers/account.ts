@@ -1,2 +1,261 @@
-// Account API Lambda handlers (to be implemented in Step 2+)
-export {};
+import type {
+  APIGatewayProxyEventV2,
+  APIGatewayProxyEventV2WithJWTAuthorizer,
+  APIGatewayProxyStructuredResultV2,
+} from 'aws-lambda';
+import {
+  requireActiveUser,
+  type AuthorizedUserContext,
+} from '../middleware/auth.js';
+import {
+  createUserProfile,
+  findUserByCognitoSub,
+  recordAuthAuditLog,
+  updateUserProfile,
+  type UserProfileRecord,
+} from '../repositories/userRepo.js';
+import { createCognitoService, type CognitoService } from '../services/cognitoAuth.js';
+import { NotFoundError, UnauthorizedError, ValidationError } from '../utils/errors.js';
+import { logger } from '../utils/logger.js';
+import { created, fromError, ok } from '../utils/response.js';
+import {
+  confirmEmailSchema,
+  loginSchema,
+  registerSchema,
+  updateProfileSchema,
+} from '../validators/account.js';
+import { parseWithSchema } from '../validators/common.js';
+
+export interface AccountHandlerDeps {
+  cognito?: CognitoService;
+  findUserByCognitoSub?: typeof findUserByCognitoSub;
+  createUserProfile?: typeof createUserProfile;
+  updateUserProfile?: typeof updateUserProfile;
+  recordAuthAuditLog?: typeof recordAuthAuditLog;
+  requireActiveUser?: (
+    event: APIGatewayProxyEventV2WithJWTAuthorizer
+  ) => Promise<AuthorizedUserContext>;
+}
+
+function parseJsonBody(rawBody: string | undefined): unknown {
+  if (!rawBody) {
+    throw new ValidationError('Request body is required');
+  }
+
+  try {
+    return JSON.parse(rawBody);
+  } catch {
+    throw new ValidationError('Request body must be valid JSON');
+  }
+}
+
+function extractBearerToken(headers: Record<string, string | undefined>): string | null {
+  const authHeader = headers.authorization ?? headers.Authorization;
+  if (!authHeader) return null;
+
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+  return match ? match[1] : null;
+}
+
+export async function registerHandler(
+  event: APIGatewayProxyEventV2,
+  deps: AccountHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const input = parseWithSchema(registerSchema, parseJsonBody(event.body));
+    const cognito = deps.cognito ?? createCognitoService();
+    const createProfile = deps.createUserProfile ?? createUserProfile;
+    const writeAudit = deps.recordAuthAuditLog ?? recordAuthAuditLog;
+
+    const signUpResult = await cognito.signUp({
+      email: input.email,
+      password: input.password,
+      fullName: input.fullName,
+      phone: input.phone,
+    });
+
+    const isOfficerRequest = input.accountType === 'OFFICER';
+
+    // Citizens receive CITIZEN group & active profile.
+    // Officer registrations stay pending (is_active = false) and do NOT get Cognito OFFICER group yet.
+    if (!isOfficerRequest) {
+      await cognito.addUserToCitizenGroup(input.email);
+    }
+
+    const profile = await createProfile({
+      cognitoSub: signUpResult.userSub,
+      fullName: input.fullName,
+      email: input.email,
+      phone: input.phone,
+      role: isOfficerRequest ? 'OFFICER' : 'CITIZEN',
+      isActive: !isOfficerRequest,
+    });
+
+    await writeAudit({
+      actorUserId: profile.id,
+      action: isOfficerRequest ? 'OFFICER_REGISTRATION_REQUESTED' : 'CITIZEN_REGISTERED',
+      entityId: profile.id,
+      metadata: { role: profile.role, isActive: profile.isActive },
+    });
+
+    logger.info('User registration processed', {
+      userId: profile.id,
+      role: profile.role,
+      isActive: profile.isActive,
+    });
+
+    return created(
+      {
+        userId: profile.id,
+        cognitoSub: profile.cognitoSub,
+        role: profile.role,
+        isActive: profile.isActive,
+        requiresEmailVerification: !signUpResult.userConfirmed,
+        pendingAdminApproval: isOfficerRequest,
+      },
+      isOfficerRequest
+        ? 'Officer registration request submitted. Email verification and admin approval are required.'
+        : 'Registration successful. Please verify your email address.'
+    );
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
+export async function confirmEmailHandler(
+  event: APIGatewayProxyEventV2,
+  deps: AccountHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const input = parseWithSchema(confirmEmailSchema, parseJsonBody(event.body));
+    const cognito = deps.cognito ?? createCognitoService();
+
+    await cognito.confirmSignUp(input.email, input.code);
+    return ok({ verified: true }, 'Email verified successfully');
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
+export async function loginHandler(
+  event: APIGatewayProxyEventV2,
+  deps: AccountHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const input = parseWithSchema(loginSchema, parseJsonBody(event.body));
+    const cognito = deps.cognito ?? createCognitoService();
+
+    const tokens = await cognito.login(input.email, input.password);
+    logger.info('User login succeeded', { requestId: event.requestContext?.requestId });
+
+    return ok(tokens, 'Login successful');
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
+export async function logoutHandler(
+  event: APIGatewayProxyEventV2,
+  deps: AccountHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const accessToken = extractBearerToken(event.headers ?? {});
+    if (!accessToken) {
+      throw new UnauthorizedError('Bearer access token is required for logout');
+    }
+
+    const cognito = deps.cognito ?? createCognitoService();
+    await cognito.logout(accessToken);
+
+    return ok({ loggedOut: true }, 'Logged out successfully');
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
+export async function getMeHandler(
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  deps: AccountHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const resolveUser =
+      deps.requireActiveUser ??
+      ((ev: APIGatewayProxyEventV2WithJWTAuthorizer) =>
+        requireActiveUser(ev, undefined, { findUser: deps.findUserByCognitoSub }));
+
+    const { dbUser } = await resolveUser(event);
+    return ok(formatProfileResponse(dbUser), 'User profile fetched successfully');
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
+export async function updateMeHandler(
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  deps: AccountHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const resolveUser =
+      deps.requireActiveUser ??
+      ((ev: APIGatewayProxyEventV2WithJWTAuthorizer) =>
+        requireActiveUser(ev, undefined, { findUser: deps.findUserByCognitoSub }));
+
+    const { dbUser } = await resolveUser(event);
+    const input = parseWithSchema(updateProfileSchema, parseJsonBody(event.body));
+    const updateProfile = deps.updateUserProfile ?? updateUserProfile;
+
+    const updated = await updateProfile(dbUser.cognitoSub, {
+      fullName: input.fullName,
+      phone: input.phone,
+    });
+
+    if (!updated) {
+      throw new NotFoundError('User profile not found');
+    }
+
+    return ok(formatProfileResponse(updated), 'User profile updated successfully');
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
+function formatProfileResponse(user: UserProfileRecord) {
+  return {
+    id: user.id,
+    cognitoSub: user.cognitoSub,
+    fullName: user.fullName,
+    email: user.email,
+    phone: user.phone,
+    role: user.role,
+    isActive: user.isActive,
+  };
+}
+
+export async function handler(
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  deps: AccountHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  const method = event.requestContext?.http?.method?.toUpperCase();
+  const path = event.rawPath ?? '';
+
+  if (method === 'POST' && path.endsWith('/register')) {
+    return registerHandler(event, deps);
+  }
+  if (method === 'POST' && path.endsWith('/confirm')) {
+    return confirmEmailHandler(event, deps);
+  }
+  if (method === 'POST' && path.endsWith('/login')) {
+    return loginHandler(event, deps);
+  }
+  if (method === 'POST' && path.endsWith('/logout')) {
+    return logoutHandler(event, deps);
+  }
+  if (method === 'GET' && path.endsWith('/me')) {
+    return getMeHandler(event, deps);
+  }
+  if (method === 'PATCH' && path.endsWith('/me')) {
+    return updateMeHandler(event, deps);
+  }
+
+  return fromError(new NotFoundError('Account endpoint not found'));
+}

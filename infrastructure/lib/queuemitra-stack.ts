@@ -6,6 +6,7 @@ import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as events from 'aws-cdk-lib/aws-events';
+import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as rds from 'aws-cdk-lib/aws-rds';
@@ -21,11 +22,21 @@ export class QueueMitraStack extends cdk.Stack {
   public readonly vpc: ec2.Vpc;
   public readonly lambdaSecurityGroup: ec2.SecurityGroup;
   public readonly rdsSecurityGroup: ec2.SecurityGroup;
+  public readonly secretsManagerEndpointSecurityGroup: ec2.SecurityGroup;
+  public readonly secretsManagerVpcEndpoint: ec2.InterfaceVpcEndpoint;
+  public readonly databaseLambdaVpcConfig: {
+    vpc: ec2.IVpc;
+    vpcSubnets: ec2.SubnetSelection;
+    securityGroups: ec2.ISecurityGroup[];
+  };
   public readonly database: rds.DatabaseInstance;
   public readonly userPool: cognito.UserPool;
   public readonly userPoolClient: cognito.UserPoolClient;
   public readonly httpApi: apigwv2.HttpApi;
   public readonly healthCheckFunction: lambda.Function;
+  public readonly accountFunction: lambda.Function;
+  public readonly officerFunction: lambda.Function;
+  public readonly adminFunction: lambda.Function;
   public readonly eventBus: events.EventBus;
   public readonly notificationsTopic: sns.Topic;
 
@@ -74,6 +85,48 @@ export class QueueMitraStack extends cdk.Stack {
       ec2.Port.tcp(5432),
       'Allow PostgreSQL connections from backend Lambda security group only'
     );
+
+    // Secrets Manager Interface VPC Endpoint (allows VPC Lambdas to fetch DB credentials without a NAT Gateway)
+    this.secretsManagerEndpointSecurityGroup = new ec2.SecurityGroup(
+      this,
+      'SecretsManagerEndpointSecurityGroup',
+      {
+        vpc: this.vpc,
+        securityGroupName: `queuemitra-${envName}-secretsmanager-vpce-sg`,
+        description: 'Security group for Secrets Manager Interface VPC Endpoint',
+        allowAllOutbound: false,
+      }
+    );
+
+    this.secretsManagerEndpointSecurityGroup.addIngressRule(
+      this.lambdaSecurityGroup,
+      ec2.Port.tcp(443),
+      'Allow HTTPS (443) to Secrets Manager endpoint from backend Lambda security group only'
+    );
+
+    this.secretsManagerVpcEndpoint = new ec2.InterfaceVpcEndpoint(
+      this,
+      'SecretsManagerVpcEndpoint',
+      {
+        vpc: this.vpc,
+        service: ec2.InterfaceVpcEndpointAwsService.SECRETS_MANAGER,
+        subnets: {
+          subnetType: ec2.SubnetType.PRIVATE_ISOLATED,
+        },
+        securityGroups: [this.secretsManagerEndpointSecurityGroup],
+        privateDnsEnabled: true,
+        open: false,
+      }
+    );
+
+    // Shared VPC configuration for future database-connected Lambda functions
+    this.databaseLambdaVpcConfig = {
+      vpc: this.vpc,
+      vpcSubnets: {
+        subnetType: ec2.SubnetType.PRIVATE_ISOLATED,
+      },
+      securityGroups: [this.lambdaSecurityGroup],
+    };
 
     // 3. Amazon RDS PostgreSQL with Secrets Manager auto-generated credentials
     const dbCredentials = rds.Credentials.fromGeneratedSecret('queuemitra_admin', {
@@ -213,16 +266,145 @@ export class QueueMitraStack extends cdk.Stack {
       },
     });
 
-    // Prepared JWT authorizer for protected routes in Step 4+ (/api/account/*, /api/citizen/*, /api/officer/*, /api/admin/*)
-    new HttpUserPoolAuthorizer('QueueMitraJwtAuthorizer', this.userPool, {
-      userPoolClients: [this.userPoolClient],
-      authorizerName: `queuemitra-${envName}-cognito-jwt`,
-    });
+    // Prepared JWT authorizer for protected routes
+    const jwtAuthorizer = new HttpUserPoolAuthorizer(
+      'QueueMitraJwtAuthorizer',
+      this.userPool,
+      {
+        userPoolClients: [this.userPoolClient],
+        authorizerName: `queuemitra-${envName}-cognito-jwt`,
+      }
+    );
 
     this.httpApi.addRoutes({
       path: '/health',
       methods: [apigwv2.HttpMethod.GET],
       integration: new HttpLambdaIntegration('HealthCheckIntegration', this.healthCheckFunction),
+    });
+
+    // Account, Officer, and Admin Lambda Functions (VPC-attached for RDS & Secrets Manager VPCE access)
+    const commonDbEnv: Record<string, string> = {
+      NODE_ENV: isProd ? 'production' : 'development',
+      AWS_NODEJS_CONNECTION_REUSE_ENABLED: '1',
+      DATABASE_SECRET_ARN: this.database.secret?.secretArn ?? '',
+      COGNITO_USER_POOL_ID: this.userPool.userPoolId,
+      COGNITO_CLIENT_ID: this.userPoolClient.userPoolClientId,
+    };
+
+    const createApiLambda = (idPrefix: string, nameSuffix: string, handlerPath: string) => {
+      const logGroup = new logs.LogGroup(this, `${idPrefix}LogGroup`, {
+        logGroupName: `/aws/lambda/queuemitra-${envName}-${nameSuffix}`,
+        retention: isProd ? logs.RetentionDays.ONE_MONTH : logs.RetentionDays.ONE_WEEK,
+        removalPolicy: cdk.RemovalPolicy.DESTROY,
+      });
+
+      const fn = new lambda.Function(this, `${idPrefix}Function`, {
+        functionName: `queuemitra-${envName}-${nameSuffix}`,
+        runtime: lambda.Runtime.NODEJS_22_X,
+        handler: handlerPath,
+        code: lambda.Code.fromAsset(path.join(__dirname, '../../backend/dist')),
+        timeout: cdk.Duration.seconds(15),
+        memorySize: 256,
+        logGroup,
+        vpc: this.databaseLambdaVpcConfig.vpc,
+        vpcSubnets: this.databaseLambdaVpcConfig.vpcSubnets,
+        securityGroups: this.databaseLambdaVpcConfig.securityGroups,
+        environment: commonDbEnv,
+      });
+
+      this.database.secret?.grantRead(fn);
+      return fn;
+    };
+
+    this.accountFunction = createApiLambda('Account', 'account', 'src/handlers/account.handler');
+    this.accountFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['cognito-idp:AdminAddUserToGroup'],
+        resources: [this.userPool.userPoolArn],
+      })
+    );
+
+    this.officerFunction = createApiLambda('Officer', 'officer', 'src/handlers/officer.handler');
+    this.adminFunction = createApiLambda('Admin', 'admin', 'src/handlers/admin.handler');
+
+    const accountIntegration = new HttpLambdaIntegration(
+      'AccountIntegration',
+      this.accountFunction
+    );
+    const officerIntegration = new HttpLambdaIntegration(
+      'OfficerIntegration',
+      this.officerFunction
+    );
+    const adminIntegration = new HttpLambdaIntegration('AdminIntegration', this.adminFunction);
+
+    // Public Account Routes (registration, email confirmation, login, logout)
+    this.httpApi.addRoutes({
+      path: '/api/account/register',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: accountIntegration,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/account/confirm',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: accountIntegration,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/account/login',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: accountIntegration,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/account/logout',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: accountIntegration,
+    });
+
+    // Protected Account Routes (Cognito JWT Authorizer)
+    this.httpApi.addRoutes({
+      path: '/api/account/me',
+      methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.PATCH],
+      integration: accountIntegration,
+      authorizer: jwtAuthorizer,
+    });
+
+    // Protected Officer Facility Routes
+    this.httpApi.addRoutes({
+      path: '/api/officer/facilities',
+      methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.POST],
+      integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/officer/facilities/{id}',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+
+    // Protected Admin Facility Approval Routes
+    this.httpApi.addRoutes({
+      path: '/api/admin/facilities',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: adminIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/admin/facilities/{id}',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: adminIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/admin/facilities/{id}/approve',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: adminIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/admin/facilities/{id}/reject',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: adminIntegration,
+      authorizer: jwtAuthorizer,
     });
 
     // API Gateway access logging on default stage

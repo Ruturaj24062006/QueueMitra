@@ -27,26 +27,30 @@ export interface ApiError {
   timestamp: string;
 }
 
-export type FacilityStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
+export const FACILITY_CATEGORIES = [
+  'RATION_SHOP',
+  'HOSPITAL',
+  'GOVERNMENT_OFFICE',
+  'RTO',
+  'SERVICE_CENTER',
+  'OTHER',
+] as const;
+export type FacilityCategory = (typeof FACILITY_CATEGORIES)[number];
+export type ServiceCategory = FacilityCategory;
+
+export type FacilityApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type FacilityOperatingStatus = 'OPEN' | 'CLOSED' | 'PAUSED';
+export type FacilityStatus = FacilityApprovalStatus;
 
 export type QueueStatus = 'OPEN' | 'PAUSED' | 'CLOSED';
 
 export type TokenStatus =
   | 'BOOKED'
-  | 'CHECKED_IN'
-  | 'CALLED'
+  | 'ARRIVED'
   | 'SERVING'
   | 'COMPLETED'
-  | 'NO_SHOW'
-  | 'CANCELLED';
-
-export type ServiceCategory =
-  | 'HEALTHCARE'
-  | 'MUNICIPAL'
-  | 'TRANSPORT'
-  | 'REVENUE'
-  | 'UTILITY'
-  | 'OTHER';
+  | 'CANCELLED'
+  | 'NO_SHOW';
 
 export interface HealthStatus {
   service: string;

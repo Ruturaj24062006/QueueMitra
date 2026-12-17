@@ -13,7 +13,8 @@ QueueMitra is an AWS-powered public service queue management platform for India 
 ## Local Development Setup
 
 1. Copy `backend/.env.example` to `backend/.env` and configure local PostgreSQL variables (`DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USER`, `DATABASE_PASSWORD`) when developing without AWS Secrets Manager.
-2. Never commit `.env` files or database passwords.
+2. Configure `frontend/.env` (from `frontend/.env.example`) with `VITE_API_BASE_URL` when running the React authentication UI against a backend API.
+3. Never commit `.env` files, Cognito client secrets, or database passwords.
 
 ## Quick Commands
 
@@ -22,6 +23,11 @@ QueueMitra is an AWS-powered public service queue management platform for India 
 npm run check:backend
 npm run build:backend
 npm test
+
+# Database migrations and demo seed (requires local PostgreSQL or configured DB env)
+npm run db:migrate:status
+npm run db:migrate
+npm run db:seed
 
 # Infrastructure typecheck and CDK synthesis
 npm --prefix infrastructure run typecheck

@@ -5,10 +5,14 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "tsc"
+    "build": "tsc",
+    "db:migrate": "tsx scripts/migrate.ts up",
+    "db:migrate:status": "tsx scripts/migrate.ts status",
+    "db:seed": "tsx scripts/seed.ts"
   },
   "dependencies": {
     "@aws-sdk/client-cloudwatch": "^3.782.0",
+    "@aws-sdk/client-cognito-identity-provider": "^3.1192.0",
     "@aws-sdk/client-eventbridge": "^3.782.0",
     "@aws-sdk/client-location": "^3.782.0",
     "@aws-sdk/client-secrets-manager": "^3.782.0",

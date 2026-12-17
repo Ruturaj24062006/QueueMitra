@@ -2,7 +2,7 @@ import {
   GetSecretValueCommand,
   SecretsManagerClient,
 } from '@aws-sdk/client-secrets-manager';
-import { Pool, type PoolConfig, type QueryResult, type QueryResultRow } from 'pg';
+import { Pool, type PoolClient, type PoolConfig, type QueryResult, type QueryResultRow } from 'pg';
 import { getEnv } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 
@@ -121,6 +121,31 @@ export async function query<T extends QueryResultRow = QueryResultRow>(
 ): Promise<QueryResult<T>> {
   const pool = await getPool();
   return pool.query<T>(text, params ? [...params] : undefined);
+}
+
+/**
+ * Executes a callback inside a PostgreSQL transaction (BEGIN / COMMIT / ROLLBACK).
+ * Designed for atomic operations such as queue row locking (SELECT ... FOR UPDATE)
+ * and sequential token allocation.
+ */
+export async function withTransaction<T>(
+  fn: (client: PoolClient) => Promise<T>,
+  poolOverride?: Pick<Pool, 'connect'>
+): Promise<T> {
+  const pool = poolOverride ?? (await getPool());
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 export async function closePool(): Promise<void> {

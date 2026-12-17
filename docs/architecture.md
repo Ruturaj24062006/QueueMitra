@@ -20,10 +20,22 @@ Because the MVP VPC uses `natGateways: 0` to save ~$32/month in idle NAT Gateway
 1. **Option A (Recommended for MVP)**: Keep external weather-fetching Lambdas **outside the VPC** (they have direct internet access at $0 extra networking cost) and pass weather data into EventBridge/RDS via a non-VPC or decoupled step, **or**
 2. **Option B**: Add a **Secrets Manager Interface VPC Endpoint** (~$7.20/month per AZ) if VPC-attached Lambdas need Secrets Manager without NAT, or a **NAT Gateway** (~$32/month + data processing) if VPC-attached Lambdas must call external HTTPS APIs directly.
 
-## 3. Backend Request–Response Flow
+## 3. Authentication & Role-Based Access Control
+
+- **Amazon Cognito**: Handles sign-up, email verification, password policy, login (`USER_PASSWORD_AUTH`), and session revocation (`GlobalSignOut`).
+- **JWT Validation**: Protected API Gateway routes validate Cognito JWTs and pass trusted claims (`sub`, `cognito:groups`) to Lambda.
+- **PostgreSQL Profile Sync**: `users.cognito_sub` links the Cognito identity to the relational profile (`full_name`, `email`, `phone`, `role`, `is_active`). No passwords are stored in PostgreSQL.
+- **RBAC & Approval**: Citizens receive `CITIZEN` immediately. Officer registrations create a pending record (`is_active = false`) without Cognito `OFFICER` permissions until an `ADMIN` approves them. `requireActiveUser()` rejects unauthenticated (`401`), disabled/pending (`403`), or unauthorized role (`403`) requests.
+
+- **Facility Registration & Approval Workflow**:
+  1. Authenticated `OFFICER` users submit facility registrations via `POST /api/officer/facilities`, always initialized to `approval_status = 'PENDING'`.
+  2. Authenticated `ADMIN` users review pending facilities and approve (`POST /api/admin/facilities/{id}/approve`) or reject with a reason (`POST /api/admin/facilities/{id}/reject`) inside PostgreSQL transactions with `audit_logs` entries.
+  3. Officer access to approved facilities is governed by ownership (`created_by`) or active `facility_officers` assignments.
+
+## 4. Backend Request–Response Flow
 
 1. **API Gateway** receives the HTTP request and validates the **Cognito JWT** on protected routes.
 2. **Lambda Handler (`handlers/`)** invokes **Middleware (`middleware/auth.ts`)** to extract `AuthenticatedUser` and enforce role permissions.
 3. **Validators (`validators/`)** validate inputs with **Zod**.
-4. **Repositories (`repositories/db.ts`)** obtain a cached `pg` connection pool (loading credentials from **Secrets Manager** in AWS or local env vars in development) and query **Amazon RDS PostgreSQL**.
+4. **Repositories (`repositories/db.ts`)** obtain a cached `pg` connection pool (`getPool()` / `withTransaction()`), loading credentials from **AWS Secrets Manager** via the **Secrets Manager Interface VPC Endpoint** in AWS (or local env vars in development), and query **Amazon RDS PostgreSQL**.
 5. **Response & Error Utilities (`utils/response.ts`, `utils/errors.ts`)** return a consistent JSON envelope (`success`, `message`, `data` or `error`, `timestamp`).
