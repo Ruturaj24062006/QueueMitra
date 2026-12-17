@@ -24,6 +24,7 @@ const envSchema = z
     DATABASE_NAME: z.string().trim().min(1).default('queuemitra'),
     DATABASE_USER: optionalNonEmptyString,
     DATABASE_PASSWORD: optionalNonEmptyString,
+    DATABASE_SSL_CA_PATH: optionalNonEmptyString,
     COGNITO_USER_POOL_ID: optionalNonEmptyString,
     COGNITO_CLIENT_ID: optionalNonEmptyString,
     API_BASE_URL: optionalUrlSchema,
@@ -49,6 +50,7 @@ export interface EnvConfig {
   DATABASE_NAME: string;
   DATABASE_USER?: string;
   DATABASE_PASSWORD?: string;
+  DATABASE_SSL_CA_PATH?: string;
   COGNITO_USER_POOL_ID?: string;
   COGNITO_CLIENT_ID?: string;
   API_BASE_URL?: string;

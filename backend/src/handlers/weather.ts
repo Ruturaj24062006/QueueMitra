@@ -54,6 +54,9 @@ function parseJsonBody(rawBody: string | undefined): unknown {
   if (!rawBody) {
     throw new ValidationError('Request body is required');
   }
+  if (rawBody.length > 16_384) {
+    throw new ValidationError('Request payload exceeds maximum allowed size');
+  }
   try {
     return JSON.parse(rawBody);
   } catch {

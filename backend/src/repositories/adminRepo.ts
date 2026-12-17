@@ -373,7 +373,7 @@ export async function updateOfficerStatus(
   isActive: boolean,
   cognitoSvc?: Pick<CognitoService, 'addUserToGroup' | 'removeUserFromGroup'>,
   txRunner = withTransaction
-): Promise<{ id: string; isActive: boolean; cognitoSynced: boolean }> {
+): Promise<{ id: string; email: string; isActive: boolean; cognitoSynced: boolean }> {
   if (officerId === adminUserId && !isActive) {
     throw new ForbiddenError('Administrators cannot deactivate their own account');
   }
@@ -447,7 +447,7 @@ export async function updateOfficerStatus(
     }
   }
 
-  return { id: officerId, isActive, cognitoSynced };
+  return { id: officerId, email: targetEmail, isActive, cognitoSynced };
 }
 
 export async function listPlatformQueuesForAdmin(): Promise<AdminQueueOverviewItem[]> {

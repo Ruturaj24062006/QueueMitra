@@ -86,15 +86,17 @@ export const adminService = {
   },
 
   async approveOfficer(officerId: string, email?: string): Promise<AdminOfficer> {
-    if (email) {
+    const res = await apiClient.post<ApiEnvelope<AdminOfficer & { cognitoSyncTicket?: string }>>(
+      `/api/admin/officers/${officerId}/approve`
+    );
+    const syncTicket = res.data.data.cognitoSyncTicket;
+    if (email && syncTicket) {
       await apiClient.post('/api/admin/cognito/officers/sync-group', {
         email,
         action: 'ADD',
+        syncTicket,
       });
     }
-    const res = await apiClient.post<ApiEnvelope<AdminOfficer>>(
-      `/api/admin/officers/${officerId}/approve`
-    );
     return res.data.data;
   },
 
@@ -107,21 +109,20 @@ export const adminService = {
     isActive: boolean,
     email?: string
   ): Promise<void> {
-    if (isActive && email) {
-      await apiClient.post('/api/admin/cognito/officers/sync-group', {
-        email,
-        action: 'ADD',
-      });
-    }
-    await apiClient.patch(`/api/admin/officers/${officerId}/status`, { isActive });
-    if (!isActive && email) {
+    const res = await apiClient.patch<ApiEnvelope<{ cognitoSyncTicket?: string }>>(
+      `/api/admin/officers/${officerId}/status`,
+      { isActive }
+    );
+    const syncTicket = res.data.data?.cognitoSyncTicket;
+    if (email && syncTicket) {
       try {
         await apiClient.post('/api/admin/cognito/officers/sync-group', {
           email,
-          action: 'REMOVE',
+          action: isActive ? 'ADD' : 'REMOVE',
+          syncTicket,
         });
       } catch {
-        // DB is already inactive so requireActiveUser() blocks access
+        // DB is already source of truth via requireActiveUser()
       }
     }
   },

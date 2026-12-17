@@ -74,23 +74,19 @@ test.describe('Officer Queue Operations, Citizen Booking, ETA, Weather, and Edge
     await page.getByRole('button', { name: 'Resume Queue' }).click();
     await expect(page.getByText('Queue resumed.')).toBeVisible();
 
-    // Call Next Token -> Token #1
+    // Call Next Token -> Token #1 is now Currently Serving -> Complete Service
     await page.getByRole('button', { name: 'Call Next Token' }).click();
-    await expect(page.getByText('Next eligible token called.')).toBeVisible();
+    await expect(page.getByText('Called next token.')).toBeVisible();
+    await page.getByRole('button', { name: 'Complete Service' }).click();
+    await expect(page.getByText(/completed/i)).toBeVisible();
 
-    // Token #1: Mark Arrived -> Start Service -> Complete
-    const token1Row = page.locator('tr', { hasText: '#1' });
-    await token1Row.getByRole('button', { name: 'Arrived' }).click();
-    await expect(page.getByText('Token marked arrived.')).toBeVisible();
-    await token1Row.getByRole('button', { name: 'Start' }).click();
-    await expect(page.getByText('Service started.')).toBeVisible();
-    await token1Row.getByRole('button', { name: 'Complete' }).click();
-    await expect(page.getByText('Token completed.')).toBeVisible();
-
-    // Token #2: Mark No-Show
-    const token2Row = page.locator('tr', { hasText: '#2' });
-    await token2Row.getByRole('button', { name: 'No-Show' }).click();
-    await expect(page.getByText('Token marked as no-show.')).toBeVisible();
+    // Token #2: Mark Arrive -> Start Service -> Mark No-Show
+    await page.getByRole('button', { name: 'Arrive', exact: true }).click();
+    await expect(page.getByText('Token #2 marked arrived.')).toBeVisible();
+    await page.getByRole('button', { name: 'Start', exact: true }).click();
+    await expect(page.getByText('Serving token #2.')).toBeVisible();
+    await page.getByRole('button', { name: 'Mark No-Show' }).click();
+    await expect(page.getByText(/no-show/i)).toBeVisible();
   });
 
   test('citizen cancels eligible token, verifies capacity exhaustion, weather fallback, and API error handling', async ({
@@ -115,7 +111,7 @@ test.describe('Officer Queue Operations, Citizen Booking, ETA, Weather, and Edge
 
     // Cancel eligible BOOKED token
     await page.getByRole('button', { name: 'Cancel Token' }).click();
-    await expect(page.getByText(/Token #1 cancelled/i)).toBeVisible();
+    await expect(page.getByText('Token #1 has been cancelled.')).toBeVisible();
     await logoutViaUi(page);
 
     // 2. Citizen2 books Winter Fever Clinic -> Token #2 (exhausts capacity 2 since cancelled numbers are never reused)

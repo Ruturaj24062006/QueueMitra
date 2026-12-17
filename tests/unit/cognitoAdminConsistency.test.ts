@@ -7,6 +7,7 @@ import {
 } from '../../backend/src/repositories/adminRepo.js';
 import { handler as cognitoAdminHandler } from '../../backend/src/handlers/cognitoAdmin.js';
 import { ConflictError, ForbiddenError } from '../../backend/src/utils/errors.js';
+import { signCognitoSyncTicket } from '../../backend/src/utils/syncTicket.js';
 
 const OFFICER_ID = '990e8400-e29b-41d4-a716-446655440004';
 const ADMIN_ID = '110e8400-e29b-41d4-a716-446655440001';
@@ -153,9 +154,16 @@ describe('Step 14.1: Cognito Networking & Cross-System Consistency', () => {
     expect(auditActions).toEqual(['OFFICER_COGNITO_REMOVAL_PENDING']);
   });
 
-  it('enforces ADMIN role on non-VPC CognitoAdminFunction', async () => {
+  it('enforces ADMIN role and valid HMAC syncTicket on non-VPC CognitoAdminFunction', async () => {
+    const validTicket = await signCognitoSyncTicket({
+      adminUserId: ADMIN_ID,
+      officerId: OFFICER_ID,
+      email: 'vikram@example.in',
+      action: 'ADD',
+    });
+
     const nonAdminEvent = {
-      body: JSON.stringify({ email: 'vikram@example.in', action: 'ADD' }),
+      body: JSON.stringify({ email: 'vikram@example.in', action: 'ADD', syncTicket: validTicket }),
       requestContext: {
         authorizer: {
           jwt: { claims: { sub: 'sub-off', 'cognito:groups': ['OFFICER'] }, scopes: [] },
@@ -168,8 +176,27 @@ describe('Step 14.1: Cognito Networking & Cross-System Consistency', () => {
     });
     expect(denied.statusCode).toBe(403);
 
+    // Direct call with ADMIN JWT but missing or mismatched syncTicket is rejected
+    const tamperedTicketEvent = {
+      body: JSON.stringify({
+        email: 'arbitrary@example.in',
+        action: 'ADD',
+        syncTicket: validTicket,
+      }),
+      requestContext: {
+        authorizer: {
+          jwt: { claims: { sub: 'sub-adm', 'cognito:groups': ['ADMIN'] }, scopes: [] },
+        },
+      },
+    } as unknown as APIGatewayProxyEventV2WithJWTAuthorizer;
+
+    const tamperedRes = await cognitoAdminHandler(tamperedTicketEvent, {
+      cognito: { addUserToGroup: vi.fn(), removeUserFromGroup: vi.fn() },
+    });
+    expect(tamperedRes.statusCode).toBe(403);
+
     const adminEvent = {
-      body: JSON.stringify({ email: 'vikram@example.in', action: 'ADD' }),
+      body: JSON.stringify({ email: 'vikram@example.in', action: 'ADD', syncTicket: validTicket }),
       requestContext: {
         authorizer: {
           jwt: { claims: { sub: 'sub-adm', 'cognito:groups': ['ADMIN'] }, scopes: [] },

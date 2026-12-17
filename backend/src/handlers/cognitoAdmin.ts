@@ -8,12 +8,14 @@ import { createCognitoService, type CognitoService } from '../services/cognitoAu
 import { ValidationError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 import { fromError, ok } from '../utils/response.js';
+import { verifyCognitoSyncTicket } from '../utils/syncTicket.js';
 import { emailSchema, parseWithSchema } from '../validators/common.js';
 
 const syncGroupSchema = z
   .object({
     email: emailSchema,
     action: z.enum(['ADD', 'REMOVE']),
+    syncTicket: z.string().min(10, 'Valid authorization ticket is required'),
   })
   .strict();
 
@@ -42,7 +44,8 @@ export async function handler(
 ): Promise<APIGatewayProxyStructuredResultV2> {
   try {
     const admin = authorizeRequest(event, ['ADMIN']);
-    const { email, action } = parseWithSchema(syncGroupSchema, parseJsonBody(event.body));
+    const { email, action, syncTicket } = parseWithSchema(syncGroupSchema, parseJsonBody(event.body));
+    const ticketClaims = await verifyCognitoSyncTicket(syncTicket, { email, action });
     const cognito = deps.cognito ?? createCognitoService();
 
     if (action === 'ADD') {
@@ -53,6 +56,8 @@ export async function handler(
 
     logger.info('Cognito officer group synced by admin', {
       adminSub: admin.userId,
+      verifiedAdminUserId: ticketClaims.adminUserId,
+      officerId: ticketClaims.officerId,
       action,
     });
 

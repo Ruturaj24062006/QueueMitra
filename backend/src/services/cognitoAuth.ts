@@ -43,6 +43,7 @@ export interface CognitoService {
   removeUserFromGroup(username: string, groupName: 'ADMIN' | 'OFFICER' | 'CITIZEN'): Promise<void>;
   confirmSignUp(email: string, code: string): Promise<void>;
   login(email: string, password: string): Promise<CognitoLoginResult>;
+  refreshTokens?(refreshToken: string): Promise<CognitoLoginResult>;
   logout(accessToken: string): Promise<void>;
 }
 
@@ -233,6 +234,36 @@ export function createCognitoService(
           accessToken: auth.AccessToken,
           idToken: auth.IdToken,
           ...(auth.RefreshToken ? { refreshToken: auth.RefreshToken } : {}),
+          expiresIn: auth.ExpiresIn ?? 3600,
+          tokenType: auth.TokenType ?? 'Bearer',
+        };
+      } catch (err) {
+        mapCognitoError(err);
+      }
+    },
+
+    async refreshTokens(refreshToken: string): Promise<CognitoLoginResult> {
+      const { client, clientId } = getClientAndConfig();
+
+      try {
+        const response = await client.send(
+          new InitiateAuthCommand({
+            AuthFlow: 'REFRESH_TOKEN_AUTH',
+            ClientId: clientId,
+            AuthParameters: {
+              REFRESH_TOKEN: refreshToken,
+            },
+          })
+        );
+
+        const auth = response.AuthenticationResult;
+        if (!auth?.AccessToken || !auth.IdToken) {
+          throw new UnauthorizedError('Refreshed authentication tokens were not issued');
+        }
+
+        return {
+          accessToken: auth.AccessToken,
+          idToken: auth.IdToken,
           expiresIn: auth.ExpiresIn ?? 3600,
           tokenType: auth.TokenType ?? 'Bearer',
         };

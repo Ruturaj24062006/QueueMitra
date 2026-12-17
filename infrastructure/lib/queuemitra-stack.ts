@@ -8,8 +8,10 @@ import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as events from 'aws-cdk-lib/aws-events';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
+import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as rds from 'aws-cdk-lib/aws-rds';
+import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
 
@@ -233,11 +235,42 @@ export class QueueMitraStack extends cdk.Stack {
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
-    this.healthCheckFunction = new lambda.Function(this, 'HealthCheckFunction', {
+    const repoRoot = path.join(__dirname, '../..');
+    const backendRoot = path.join(repoRoot, 'backend');
+    const depsLockFilePath = path.join(repoRoot, 'package-lock.json');
+    const certFilePath = path.join(backendRoot, 'certs/rds-global-bundle.pem').replace(/\\/g, '/');
+
+    const baseBundling: nodejs.BundlingOptions = {
+      format: nodejs.OutputFormat.CJS,
+      target: 'node22',
+      minify: true,
+      sourceMap: false,
+      externalModules: ['pg-native'],
+    };
+
+    const dbBundling: nodejs.BundlingOptions = {
+      ...baseBundling,
+      commandHooks: {
+        beforeBundling: () => [],
+        beforeInstall: () => [],
+        afterBundling: (_inputDir: string, outputDir: string) => {
+          const destDir = path.join(outputDir, 'certs').replace(/\\/g, '/');
+          const destFile = path.join(destDir, 'rds-global-bundle.pem').replace(/\\/g, '/');
+          return [
+            `node -e "const fs=require('fs');fs.mkdirSync('${destDir}',{recursive:true});fs.copyFileSync('${certFilePath}','${destFile}');"`,
+          ];
+        },
+      },
+    };
+
+    this.healthCheckFunction = new nodejs.NodejsFunction(this, 'HealthCheckFunction', {
       functionName: `queuemitra-${envName}-health`,
       runtime: lambda.Runtime.NODEJS_22_X,
-      handler: 'src/handlers/health.handler',
-      code: lambda.Code.fromAsset(path.join(__dirname, '../../backend/dist')),
+      projectRoot: repoRoot,
+      depsLockFilePath,
+      entry: path.join(backendRoot, 'src/handlers/health.ts'),
+      handler: 'handler',
+      bundling: baseBundling,
       timeout: cdk.Duration.seconds(10),
       memorySize: 256,
       logGroup: healthLogGroup,
@@ -248,9 +281,36 @@ export class QueueMitraStack extends cdk.Stack {
     });
 
     // 6. Amazon API Gateway HTTP API + Cognito JWT Authorizer
-    const corsOrigins = isProd
-      ? props?.allowedOrigins ?? ['https://queuemitra.example.com']
-      : ['http://localhost:5173'];
+    const contextOriginsRaw = this.node.tryGetContext('allowedOrigins') as string | undefined;
+    const contextOrigins = contextOriginsRaw
+      ? contextOriginsRaw
+          .split(',')
+          .map((o) => o.trim())
+          .filter(Boolean)
+      : undefined;
+
+    const corsOrigins = isProd ? (props?.allowedOrigins ?? contextOrigins) : ['http://localhost:5173'];
+
+    if (isProd) {
+      if (!corsOrigins || corsOrigins.length === 0) {
+        throw new Error(
+          'Production deployment requires explicit allowedOrigins via stack props or `-c allowedOrigins=https://your-domain`.'
+        );
+      }
+      for (const origin of corsOrigins) {
+        const lower = origin.toLowerCase();
+        if (
+          !lower.startsWith('https://') ||
+          lower.includes('localhost') ||
+          lower.includes('127.0.0.1') ||
+          lower.includes('example.com')
+        ) {
+          throw new Error(
+            `Invalid production CORS origin "${origin}": must be a non-placeholder https:// domain.`
+          );
+        }
+      }
+    }
 
     this.httpApi = new apigwv2.HttpApi(this, 'QueueMitraHttpApi', {
       apiName: `queuemitra-${envName}-http-api`,
@@ -295,32 +355,48 @@ export class QueueMitraStack extends cdk.Stack {
       COGNITO_CLIENT_ID: this.userPoolClient.userPoolClientId,
     };
 
-    const createApiLambda = (idPrefix: string, nameSuffix: string, handlerPath: string) => {
+    const internalSyncSecret = new secretsmanager.Secret(this, 'InternalSyncSecret', {
+      secretName: `queuemitra-${envName}-internal-cognito-sync`,
+      description: 'HMAC signing key for AdminFunction -> CognitoAdminFunction authorization tickets',
+      generateSecretString: {
+        passwordLength: 48,
+        excludePunctuation: true,
+      },
+      removalPolicy: isProd ? cdk.RemovalPolicy.RETAIN : cdk.RemovalPolicy.DESTROY,
+    });
+
+    const createApiLambda = (idPrefix: string, nameSuffix: string, entryRelativePath: string) => {
       const logGroup = new logs.LogGroup(this, `${idPrefix}LogGroup`, {
         logGroupName: `/aws/lambda/queuemitra-${envName}-${nameSuffix}`,
         retention: isProd ? logs.RetentionDays.ONE_MONTH : logs.RetentionDays.ONE_WEEK,
         removalPolicy: cdk.RemovalPolicy.DESTROY,
       });
 
-      const fn = new lambda.Function(this, `${idPrefix}Function`, {
+      const fn = new nodejs.NodejsFunction(this, `${idPrefix}Function`, {
         functionName: `queuemitra-${envName}-${nameSuffix}`,
         runtime: lambda.Runtime.NODEJS_22_X,
-        handler: handlerPath,
-        code: lambda.Code.fromAsset(path.join(__dirname, '../../backend/dist')),
+        projectRoot: repoRoot,
+        depsLockFilePath,
+        entry: path.join(backendRoot, entryRelativePath),
+        handler: 'handler',
+        bundling: dbBundling,
         timeout: cdk.Duration.seconds(15),
         memorySize: 256,
         logGroup,
         vpc: this.databaseLambdaVpcConfig.vpc,
         vpcSubnets: this.databaseLambdaVpcConfig.vpcSubnets,
         securityGroups: this.databaseLambdaVpcConfig.securityGroups,
-        environment: commonDbEnv,
+        environment: {
+          ...commonDbEnv,
+          DATABASE_SSL_CA_PATH: '/var/task/certs/rds-global-bundle.pem',
+        },
       });
 
       this.database.secret?.grantRead(fn);
       return fn;
     };
 
-    this.accountFunction = createApiLambda('Account', 'account', 'src/handlers/account.handler');
+    this.accountFunction = createApiLambda('Account', 'account', 'src/handlers/account.ts');
     this.accountFunction.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ['cognito-idp:AdminAddUserToGroup'],
@@ -328,12 +404,15 @@ export class QueueMitraStack extends cdk.Stack {
       })
     );
 
-    this.officerFunction = createApiLambda('Officer', 'officer', 'src/handlers/officer.handler');
-    this.adminFunction = createApiLambda('Admin', 'admin', 'src/handlers/admin.handler');
+    this.officerFunction = createApiLambda('Officer', 'officer', 'src/handlers/officer.ts');
+    this.adminFunction = createApiLambda('Admin', 'admin', 'src/handlers/admin.ts');
     // AdminFunction runs inside PRIVATE_ISOLATED subnets (0 NAT); Cognito group sync is handled by non-VPC CognitoAdminFunction.
     this.adminFunction.addEnvironment('SKIP_IN_VPC_COGNITO', 'true');
-    this.publicFunction = createApiLambda('Public', 'public', 'src/handlers/public.handler');
-    this.citizenFunction = createApiLambda('Citizen', 'citizen', 'src/handlers/citizen.handler');
+    this.adminFunction.addEnvironment('INTERNAL_SYNC_SECRET_ARN', internalSyncSecret.secretArn);
+    internalSyncSecret.grantRead(this.adminFunction);
+
+    this.publicFunction = createApiLambda('Public', 'public', 'src/handlers/public.ts');
+    this.citizenFunction = createApiLambda('Citizen', 'citizen', 'src/handlers/citizen.ts');
 
     const accountIntegration = new HttpLambdaIntegration(
       'AccountIntegration',
@@ -357,11 +436,14 @@ export class QueueMitraStack extends cdk.Stack {
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
-    this.weatherFunction = new lambda.Function(this, 'WeatherFunction', {
+    this.weatherFunction = new nodejs.NodejsFunction(this, 'WeatherFunction', {
       functionName: `queuemitra-${envName}-weather`,
       runtime: lambda.Runtime.NODEJS_22_X,
-      handler: 'src/handlers/weather.handler',
-      code: lambda.Code.fromAsset(path.join(__dirname, '../../backend/dist')),
+      projectRoot: repoRoot,
+      depsLockFilePath,
+      entry: path.join(backendRoot, 'src/handlers/weather.ts'),
+      handler: 'handler',
+      bundling: baseBundling,
       timeout: cdk.Duration.seconds(10),
       memorySize: 256,
       logGroup: weatherLogGroup,
@@ -383,11 +465,14 @@ export class QueueMitraStack extends cdk.Stack {
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
-    this.cognitoAdminFunction = new lambda.Function(this, 'CognitoAdminFunction', {
+    this.cognitoAdminFunction = new nodejs.NodejsFunction(this, 'CognitoAdminFunction', {
       functionName: `queuemitra-${envName}-cognito-admin`,
       runtime: lambda.Runtime.NODEJS_22_X,
-      handler: 'src/handlers/cognitoAdmin.handler',
-      code: lambda.Code.fromAsset(path.join(__dirname, '../../backend/dist')),
+      projectRoot: repoRoot,
+      depsLockFilePath,
+      entry: path.join(backendRoot, 'src/handlers/cognitoAdmin.ts'),
+      handler: 'handler',
+      bundling: baseBundling,
       timeout: cdk.Duration.seconds(10),
       memorySize: 256,
       logGroup: cognitoAdminLogGroup,
@@ -396,8 +481,10 @@ export class QueueMitraStack extends cdk.Stack {
         AWS_NODEJS_CONNECTION_REUSE_ENABLED: '1',
         COGNITO_USER_POOL_ID: this.userPool.userPoolId,
         COGNITO_CLIENT_ID: this.userPoolClient.userPoolClientId,
+        INTERNAL_SYNC_SECRET_ARN: internalSyncSecret.secretArn,
       },
     });
+    internalSyncSecret.grantRead(this.cognitoAdminFunction);
 
     this.cognitoAdminFunction.addToRolePolicy(
       new iam.PolicyStatement({
@@ -427,6 +514,11 @@ export class QueueMitraStack extends cdk.Stack {
     });
     this.httpApi.addRoutes({
       path: '/api/account/login',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: accountIntegration,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/account/refresh',
       methods: [apigwv2.HttpMethod.POST],
       integration: accountIntegration,
     });
@@ -745,6 +837,16 @@ export class QueueMitraStack extends cdk.Stack {
 
     const defaultStage = this.httpApi.defaultStage?.node.defaultChild as apigwv2.CfnStage | undefined;
     if (defaultStage) {
+      defaultStage.defaultRouteSettings = {
+        throttlingBurstLimit: 100,
+        throttlingRateLimit: 50,
+      };
+      defaultStage.routeSettings = {
+        'GET /api/public/weather': { throttlingBurstLimit: 30, throttlingRateLimit: 15 },
+        'POST /api/public/weather/arrival': { throttlingBurstLimit: 30, throttlingRateLimit: 15 },
+        'POST /api/account/login': { throttlingBurstLimit: 20, throttlingRateLimit: 10 },
+        'POST /api/account/register': { throttlingBurstLimit: 10, throttlingRateLimit: 5 },
+      };
       defaultStage.accessLogSettings = {
         destinationArn: apiLogGroup.logGroupArn,
         format: JSON.stringify({

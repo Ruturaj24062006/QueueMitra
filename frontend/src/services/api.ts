@@ -31,6 +31,17 @@ export function getStoredAccessToken(): string | null {
   }
 }
 
+export function getStoredRefreshToken(): string | null {
+  try {
+    const raw = sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { refreshToken?: string };
+    return parsed.refreshToken ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function saveAuthTokens(tokens: unknown): void {
   sessionStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify(tokens));
 }
@@ -46,3 +57,62 @@ apiClient.interceptors.request.use((config) => {
   }
   return config;
 });
+
+let refreshPromise: Promise<string | null> | null = null;
+
+async function refreshSessionIdToken(): Promise<string | null> {
+  const refreshToken = getStoredRefreshToken();
+  if (!refreshToken) return null;
+
+  if (!refreshPromise) {
+    refreshPromise = axios
+      .post<{
+        data?: { accessToken?: string; idToken?: string; expiresIn?: number; tokenType?: string };
+      }>(`${apiClient.defaults.baseURL}/api/account/refresh`, { refreshToken })
+      .then((res) => {
+        const next = res.data?.data;
+        if (!next?.idToken || !next?.accessToken) {
+          clearAuthTokens();
+          return null;
+        }
+        saveAuthTokens({ ...next, refreshToken });
+        return next.idToken;
+      })
+      .catch(() => {
+        clearAuthTokens();
+        return null;
+      })
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+
+  return refreshPromise;
+}
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  async (error: unknown) => {
+    if (!axios.isAxiosError(error) || !error.config) {
+      return Promise.reject(error);
+    }
+
+    const originalRequest = error.config as typeof error.config & { _retried?: boolean };
+    const url = originalRequest.url ?? '';
+    const isAuthRoute =
+      url.includes('/api/account/login') ||
+      url.includes('/api/account/register') ||
+      url.includes('/api/account/refresh');
+
+    if (error.response?.status === 401 && !originalRequest._retried && !isAuthRoute) {
+      originalRequest._retried = true;
+      const newToken = await refreshSessionIdToken();
+      if (newToken) {
+        originalRequest.headers.Authorization = `Bearer ${newToken}`;
+        return apiClient(originalRequest);
+      }
+    }
+
+    return Promise.reject(error);
+  }
+);

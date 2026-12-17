@@ -1,3 +1,5 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import {
   GetSecretValueCommand,
   SecretsManagerClient,
@@ -42,6 +44,27 @@ async function fetchDbCredentialsFromSecretsManager(
   };
 }
 
+function loadRdsCaBundle(customPath?: string): string {
+  const candidates = [
+    customPath,
+    path.resolve(process.cwd(), 'certs/rds-global-bundle.pem'),
+    path.resolve(process.cwd(), 'backend/certs/rds-global-bundle.pem'),
+  ].filter((p): p is string => Boolean(p));
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      const pem = fs.readFileSync(candidate, 'utf8');
+      if (pem.includes('-----BEGIN CERTIFICATE-----')) {
+        return pem;
+      }
+    }
+  }
+
+  throw new Error(
+    'PostgreSQL TLS verification is required, but no valid RDS CA certificate bundle (rds-global-bundle.pem) was found. Set DATABASE_SSL_CA_PATH or package certs/rds-global-bundle.pem.'
+  );
+}
+
 async function buildPoolConfig(): Promise<PoolConfig> {
   const env = getEnv();
 
@@ -71,6 +94,13 @@ async function buildPoolConfig(): Promise<PoolConfig> {
     );
   }
 
+  const sslConfig = useSsl
+    ? {
+        rejectUnauthorized: true,
+        ca: loadRdsCaBundle(env.DATABASE_SSL_CA_PATH),
+      }
+    : false;
+
   return {
     host,
     port,
@@ -81,7 +111,7 @@ async function buildPoolConfig(): Promise<PoolConfig> {
     max: 5,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
-    ssl: useSsl ? { rejectUnauthorized: false } : false,
+    ssl: sslConfig,
   };
 }
 

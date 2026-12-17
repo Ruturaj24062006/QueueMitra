@@ -26,6 +26,7 @@ import { createCognitoService, type CognitoService } from '../services/cognitoAu
 import { NotFoundError, ValidationError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 import { fromError, ok } from '../utils/response.js';
+import { signCognitoSyncTicket } from '../utils/syncTicket.js';
 import { paginationSchema, parseWithSchema, uuidSchema } from '../validators/common.js';
 import {
   adminFacilityStatusFilterSchema,
@@ -129,9 +130,15 @@ export async function approveOfficerHandler(
     const cognito = skipInVpcCognito ? undefined : (deps.cognito ?? createCognitoService());
     const approveFn = deps.approveOfficer ?? approveOfficer;
     const officer = await approveFn(officerId, dbUser.id, cognito);
+    const cognitoSyncTicket = await signCognitoSyncTicket({
+      adminUserId: dbUser.id,
+      officerId,
+      email: officer.email,
+      action: 'ADD',
+    });
 
     logger.info('Officer approved by admin', { officerId, adminUserId: dbUser.id });
-    return ok(officer, 'Officer approved successfully');
+    return ok({ ...officer, cognitoSyncTicket }, 'Officer approved successfully');
   } catch (error) {
     return fromError(error);
   }
@@ -167,13 +174,26 @@ export async function updateOfficerStatusHandler(
     const cognito = skipInVpcCognito ? undefined : (deps.cognito ?? createCognitoService());
     const updateFn = deps.updateOfficerStatus ?? updateOfficerStatus;
     const result = await updateFn(officerId, dbUser.id, isActive, cognito);
+    const targetEmail =
+      'email' in result && typeof result.email === 'string' ? result.email : undefined;
+    const cognitoSyncTicket = targetEmail
+      ? await signCognitoSyncTicket({
+          adminUserId: dbUser.id,
+          officerId,
+          email: targetEmail,
+          action: isActive ? 'ADD' : 'REMOVE',
+        })
+      : undefined;
 
     logger.info('Officer status updated by admin', {
       officerId,
       adminUserId: dbUser.id,
       isActive,
     });
-    return ok(result, 'Officer status updated successfully');
+    return ok(
+      { ...result, ...(cognitoSyncTicket ? { cognitoSyncTicket } : {}) },
+      'Officer status updated successfully'
+    );
   } catch (error) {
     return fromError(error);
   }

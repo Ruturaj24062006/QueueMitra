@@ -164,6 +164,28 @@ export async function loginHandler(
   }
 }
 
+export async function refreshHandler(
+  event: APIGatewayProxyEventV2,
+  deps: AccountHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const body = parseJsonBody(event.body) as { refreshToken?: unknown };
+    if (typeof body?.refreshToken !== 'string' || body.refreshToken.trim().length < 10) {
+      throw new ValidationError('Valid refreshToken is required');
+    }
+
+    const cognito = deps.cognito ?? createCognitoService();
+    if (!cognito.refreshTokens) {
+      throw new UnauthorizedError('Token refresh is not supported in this environment');
+    }
+
+    const tokens = await cognito.refreshTokens(body.refreshToken.trim());
+    return ok(tokens, 'Session refreshed successfully');
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
 export async function logoutHandler(
   event: APIGatewayProxyEventV2,
   deps: AccountHandlerDeps = {}
@@ -347,6 +369,9 @@ export async function handler(
   }
   if (method === 'POST' && path.endsWith('/login')) {
     return loginHandler(event, deps);
+  }
+  if (method === 'POST' && path.endsWith('/refresh')) {
+    return refreshHandler(event, deps);
   }
   if (method === 'POST' && path.endsWith('/logout')) {
     return logoutHandler(event, deps);
