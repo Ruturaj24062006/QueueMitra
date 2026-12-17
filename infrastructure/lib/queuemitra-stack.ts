@@ -40,6 +40,7 @@ export class QueueMitraStack extends cdk.Stack {
   public readonly publicFunction: lambda.Function;
   public readonly citizenFunction: lambda.Function;
   public readonly weatherFunction: lambda.Function;
+  public readonly cognitoAdminFunction: lambda.Function;
   public readonly eventBus: events.EventBus;
   public readonly notificationsTopic: sns.Topic;
 
@@ -329,6 +330,8 @@ export class QueueMitraStack extends cdk.Stack {
 
     this.officerFunction = createApiLambda('Officer', 'officer', 'src/handlers/officer.handler');
     this.adminFunction = createApiLambda('Admin', 'admin', 'src/handlers/admin.handler');
+    // AdminFunction runs inside PRIVATE_ISOLATED subnets (0 NAT); Cognito group sync is handled by non-VPC CognitoAdminFunction.
+    this.adminFunction.addEnvironment('SKIP_IN_VPC_COGNITO', 'true');
     this.publicFunction = createApiLambda('Public', 'public', 'src/handlers/public.handler');
     this.citizenFunction = createApiLambda('Citizen', 'citizen', 'src/handlers/citizen.handler');
 
@@ -371,6 +374,44 @@ export class QueueMitraStack extends cdk.Stack {
     const weatherIntegration = new HttpLambdaIntegration(
       'WeatherIntegration',
       this.weatherFunction
+    );
+
+    // Dedicated non-VPC Cognito Admin Lambda (reaches cognito-idp over HTTPS with 0 NAT Gateways)
+    const cognitoAdminLogGroup = new logs.LogGroup(this, 'CognitoAdminLogGroup', {
+      logGroupName: `/aws/lambda/queuemitra-${envName}-cognito-admin`,
+      retention: isProd ? logs.RetentionDays.ONE_MONTH : logs.RetentionDays.ONE_WEEK,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
+    this.cognitoAdminFunction = new lambda.Function(this, 'CognitoAdminFunction', {
+      functionName: `queuemitra-${envName}-cognito-admin`,
+      runtime: lambda.Runtime.NODEJS_22_X,
+      handler: 'src/handlers/cognitoAdmin.handler',
+      code: lambda.Code.fromAsset(path.join(__dirname, '../../backend/dist')),
+      timeout: cdk.Duration.seconds(10),
+      memorySize: 256,
+      logGroup: cognitoAdminLogGroup,
+      environment: {
+        NODE_ENV: isProd ? 'production' : 'development',
+        AWS_NODEJS_CONNECTION_REUSE_ENABLED: '1',
+        COGNITO_USER_POOL_ID: this.userPool.userPoolId,
+        COGNITO_CLIENT_ID: this.userPoolClient.userPoolClientId,
+      },
+    });
+
+    this.cognitoAdminFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: [
+          'cognito-idp:AdminAddUserToGroup',
+          'cognito-idp:AdminRemoveUserFromGroup',
+        ],
+        resources: [this.userPool.userPoolArn],
+      })
+    );
+
+    const cognitoAdminIntegration = new HttpLambdaIntegration(
+      'CognitoAdminIntegration',
+      this.cognitoAdminFunction
     );
 
     // Public Account Routes (registration, email confirmation, login, logout)
@@ -644,6 +685,54 @@ export class QueueMitraStack extends cdk.Stack {
       path: '/api/admin/facilities/{id}/reject',
       methods: [apigwv2.HttpMethod.POST],
       integration: adminIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/admin/dashboard',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: adminIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/admin/officers',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: adminIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/admin/officers/{officerId}/approve',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: adminIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/admin/officers/{officerId}/reject',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: adminIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/admin/officers/{officerId}/status',
+      methods: [apigwv2.HttpMethod.PATCH],
+      integration: adminIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/admin/queues',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: adminIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/admin/audit-logs',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: adminIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/admin/cognito/officers/sync-group',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: cognitoAdminIntegration,
       authorizer: jwtAuthorizer,
     });
 

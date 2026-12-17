@@ -5,7 +5,7 @@ import {
   notifyActiveQueueCitizens,
 } from './notificationRepo.js';
 import type { QueueStatus, TokenStatus } from '../types.js';
-import { getBusinessDateIST } from '../utils/date.js';
+import { formatPgDate, getBusinessDateIST } from '../utils/date.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../utils/errors.js';
 
 export interface QueueRecord {
@@ -103,10 +103,7 @@ function toIso(v: Date | string | null | undefined): string | null {
 }
 
 function toDateStr(v: Date | string): string {
-  if (v instanceof Date) {
-    return v.toISOString().slice(0, 10);
-  }
-  return String(v).slice(0, 10);
+  return formatPgDate(v);
 }
 
 function mapQueueRow(row: QueueRow): QueueRecord {

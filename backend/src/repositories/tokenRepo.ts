@@ -5,6 +5,7 @@ import {
   notifyFacilityOfficers,
 } from './notificationRepo.js';
 import type { QueueStatus, TokenStatus } from '../types.js';
+import { formatPgDate } from '../utils/date.js';
 import {
   ConflictError,
   ForbiddenError,
@@ -81,7 +82,7 @@ function toIso(v: Date | string | null | undefined): string | null {
 
 function toDateStr(v: Date | string | undefined): string | undefined {
   if (!v) return undefined;
-  return v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
+  return formatPgDate(v);
 }
 
 function mapCitizenToken(row: TokenRow): CitizenTokenRecord {

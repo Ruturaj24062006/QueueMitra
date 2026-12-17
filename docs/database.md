@@ -42,6 +42,21 @@ npm run db:seed
 - **AWS Lambda / Production**: Set `DATABASE_SECRET_ARN`. `backend/src/repositories/db.ts` fetches credentials from **AWS Secrets Manager** (`@aws-sdk/client-secrets-manager`) once per cold start and caches a `pg.Pool` (`max: 5`).
 - **Local Development**: Leave `DATABASE_SECRET_ARN` empty in `backend/.env` and set `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USER`, and `DATABASE_PASSWORD`.
 
+## 5. Local PostgreSQL 16 Integration Testing (Docker Compose)
+
+A development-only `docker-compose.yml` runs `postgres:16-alpine` on `127.0.0.1:5433` (`queuemitra_test` database, `tmpfs` storage) without touching AWS RDS:
+
+```powershell
+# Start isolated PostgreSQL 16 test container
+npm run db:test:up
+
+# Run real PostgreSQL 16 migration, constraint, and concurrency tests
+$env:RUN_LIVE_PG_TESTS = "true"; npm run test:live-db
+
+# Stop and remove test container
+npm run db:test:down
+```
+
 ## 6. Queue & Token Lifecycle and Concurrency
 
 - **Business Date Timezone**: Queue dates are computed in `Asia/Kolkata` (`getBusinessDateIST()`) so daily queues do not drift across UTC midnight.

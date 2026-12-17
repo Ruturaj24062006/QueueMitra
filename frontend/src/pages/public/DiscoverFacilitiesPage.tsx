@@ -64,10 +64,12 @@ export function DiscoverFacilitiesPage() {
     void loadList();
   }, [category]);
 
-  async function selectFacility(facility: PublicFacilitySummary) {
+  async function selectFacility(facility: PublicFacilitySummary, resetMessages = true) {
     setSelected(facility);
-    setBookedConfirmation(null);
-    setBookingError(null);
+    if (resetMessages) {
+      setBookedConfirmation(null);
+      setBookingError(null);
+    }
     setAlternatives(null);
 
     const [svcList, hrList] = await Promise.all([
@@ -138,7 +140,7 @@ export function DiscoverFacilitiesPage() {
         serviceName: svc.name,
         facilityName: selected.name,
       });
-      await selectFacility(selected);
+      await selectFacility(selected, false);
     } catch (err: unknown) {
       const msg =
         typeof err === 'object' &&

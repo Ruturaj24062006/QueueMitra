@@ -95,6 +95,16 @@ Errors return:
 - **`GET /api/public/weather?lat=&lon=`** — Served by the dedicated non-VPC `WeatherFunction` Lambda to fetch and cache (10 min) Open-Meteo weather data over HTTPS.
 - **`POST /api/public/weather/arrival`** — Served by the non-VPC `WeatherFunction` Lambda; accepts `{ eta, latitude, longitude }`, fetches Open-Meteo weather server-side, and returns the combined `ArrivalRecommendationResult` without exposing RDS Lambdas to external internet calls.
 
+## Admin Facility Approval & Platform Oversight Endpoints (`/api/admin/*`) — `ADMIN` Role Required
+
+- **`GET /api/admin/dashboard`** — Returns real-time counts for facilities, officers, today's queues, today's tokens, and 7-day daily token activity.
+- **`GET /api/admin/officers?status=PENDING|ACTIVE`** — Lists officer accounts and assigned facility counts.
+- **`POST /api/admin/officers/{officerId}/approve`** — Transactionally activates a pending officer, assigns Cognito `OFFICER` group (rolling back if Cognito fails), logs `OFFICER_APPROVED`, and notifies the officer.
+- **`POST /api/admin/officers/{officerId}/reject`** — Rejects an officer registration with a required reason, logs `OFFICER_REJECTED`, and notifies the officer.
+- **`PATCH /api/admin/officers/{officerId}/status`** — Activates or deactivates an officer and syncs the Cognito `OFFICER` group.
+- **`GET /api/admin/queues`** — Read-only platform-wide queue monitoring for today.
+- **`GET /api/admin/audit-logs?action=&actorUserId=&fromDate=&toDate=&page=1&limit=20`** — Paginated, immutable audit log viewer.
+
 ## Admin Facility Approval Endpoints (`/api/admin/facilities*`) — `ADMIN` Role Required
 
 - **`GET /api/admin/facilities?status=PENDING|APPROVED|REJECTED`** — Lists facilities for review.

@@ -14,12 +14,19 @@
     "db:seed": "npm --prefix backend run db:seed",
     "typecheck": "npm --prefix frontend run typecheck && npm --prefix backend run typecheck && npm --prefix infrastructure run typecheck",
     "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:integration": "vitest run tests/integration",
+    "test:live-db": "vitest run tests/integration/postgres.live.test.ts",
+    "test:e2e": "playwright test",
+    "db:test:up": "docker compose up -d --wait postgres-test",
+    "db:test:down": "docker compose down -v",
     "test:watch": "vitest",
     "cdk:synth": "npm --prefix infrastructure run synth",
     "cdk:diff": "npm --prefix infrastructure run diff",
     "cdk:deploy": "npm --prefix infrastructure run deploy"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.0",
     "vitest": "^3.1.1"

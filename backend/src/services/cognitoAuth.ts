@@ -1,5 +1,6 @@
 import {
   AdminAddUserToGroupCommand,
+  AdminRemoveUserFromGroupCommand,
   CognitoIdentityProviderClient,
   ConfirmSignUpCommand,
   GlobalSignOutCommand,
@@ -38,6 +39,8 @@ export interface CognitoLoginResult {
 export interface CognitoService {
   signUp(input: CognitoSignUpInput): Promise<CognitoSignUpResult>;
   addUserToCitizenGroup(username: string): Promise<void>;
+  addUserToGroup(username: string, groupName: 'ADMIN' | 'OFFICER' | 'CITIZEN'): Promise<void>;
+  removeUserFromGroup(username: string, groupName: 'ADMIN' | 'OFFICER' | 'CITIZEN'): Promise<void>;
   confirmSignUp(email: string, code: string): Promise<void>;
   login(email: string, password: string): Promise<CognitoLoginResult>;
   logout(accessToken: string): Promise<void>;
@@ -145,6 +148,13 @@ export function createCognitoService(
     },
 
     async addUserToCitizenGroup(username: string): Promise<void> {
+      return this.addUserToGroup(username, 'CITIZEN');
+    },
+
+    async addUserToGroup(
+      username: string,
+      groupName: 'ADMIN' | 'OFFICER' | 'CITIZEN'
+    ): Promise<void> {
       const { client, userPoolId } = getClientAndConfig();
       if (!userPoolId) {
         return;
@@ -155,7 +165,29 @@ export function createCognitoService(
           new AdminAddUserToGroupCommand({
             UserPoolId: userPoolId,
             Username: username,
-            GroupName: 'CITIZEN',
+            GroupName: groupName,
+          })
+        );
+      } catch (err) {
+        mapCognitoError(err);
+      }
+    },
+
+    async removeUserFromGroup(
+      username: string,
+      groupName: 'ADMIN' | 'OFFICER' | 'CITIZEN'
+    ): Promise<void> {
+      const { client, userPoolId } = getClientAndConfig();
+      if (!userPoolId) {
+        return;
+      }
+
+      try {
+        await client.send(
+          new AdminRemoveUserFromGroupCommand({
+            UserPoolId: userPoolId,
+            Username: username,
+            GroupName: groupName,
           })
         );
       } catch (err) {
