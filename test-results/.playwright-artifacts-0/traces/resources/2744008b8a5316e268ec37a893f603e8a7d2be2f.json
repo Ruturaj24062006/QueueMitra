@@ -1,1 +1,0 @@
-{"success":true,"message":"Queue availability fetched successfully","data":{"queueId":"e2e00004-0000-4000-8000-000000000003","serviceId":"e2e00003-0000-4000-8000-000000000003","queueDate":"2026-12-18","status":"CLOSED","bookingAvailable":false,"waitingTokensCount":0,"currentTokenNumber":0,"dailyCapacity":15},"timestamp":"2026-12-18T18:29:36.859Z"}

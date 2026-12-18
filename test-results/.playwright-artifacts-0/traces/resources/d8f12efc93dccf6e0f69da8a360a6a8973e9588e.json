@@ -1,1 +1,0 @@
-{"success":true,"message":"Admin dashboard stats fetched successfully","data":{"facilities":{"total":3,"approved":2,"pending":0,"rejected":1},"officers":{"active":1,"pendingOrInactive":1},"queues":{"open":2,"paused":0,"closed":1},"todaysTokens":0,"dailyTokenActivity":[{"date":"2026-12-18","count":0}]},"timestamp":"2026-12-18T18:29:15.988Z"}
