@@ -8,7 +8,7 @@ describe('Environment Configuration Validation', () => {
     });
 
     expect(env.NODE_ENV).toBe('development');
-    expect(env.AWS_REGION).toBe('ap-south-1');
+    expect(env.AWS_REGION).toBe('ap-southeast-2');
     expect(env.DATABASE_PORT).toBe(5432);
     expect(env.DATABASE_NAME).toBe('queuemitra');
   });
@@ -16,7 +16,7 @@ describe('Environment Configuration Validation', () => {
   it('accepts local PostgreSQL configuration and optional URLs', () => {
     const env = loadEnv({
       NODE_ENV: 'test',
-      AWS_REGION: 'ap-south-1',
+      AWS_REGION: 'ap-southeast-2',
       DATABASE_HOST: 'localhost',
       DATABASE_PORT: '5432',
       DATABASE_NAME: 'queuemitra_test',
@@ -32,7 +32,7 @@ describe('Environment Configuration Validation', () => {
     expect(() =>
       loadEnv({
         NODE_ENV: 'production',
-        AWS_REGION: 'ap-south-1',
+        AWS_REGION: 'ap-southeast-2',
       })
     ).toThrow(/DATABASE_SECRET_ARN is required in production/);
   });

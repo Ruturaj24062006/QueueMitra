@@ -10,7 +10,7 @@ const environmentName = envContext === 'prod' ? 'prod' : 'dev';
 new QueueMitraStack(app, 'QueueMitraStack', {
   env: {
     account: process.env.CDK_DEFAULT_ACCOUNT,
-    region: 'ap-south-1',
+    region: 'ap-southeast-2',
   },
   environmentName,
   description: 'QueueMitra — Winter-Aware Public Service Queue Management Platform',

@@ -1,4 +1,5 @@
 import { PublishCommand, SNSClient } from '@aws-sdk/client-sns';
+import { DEFAULT_AWS_REGION } from '../config/env.js';
 import { query } from '../repositories/db.js';
 import { logger } from '../utils/logger.js';
 
@@ -88,7 +89,7 @@ export async function sendOptionalSmsNotification(
     }
   }
 
-  const region = deps.region ?? process.env.AWS_REGION ?? 'ap-south-1';
+  const region = deps.region ?? process.env.AWS_REGION ?? DEFAULT_AWS_REGION;
   const client =
     deps.snsClient ??
     new SNSClient({

@@ -31,8 +31,8 @@ export class QueueMitraStack extends cdk.Stack {
   public readonly rdsSecurityGroup: ec2.SecurityGroup;
   public readonly secretsManagerEndpointSecurityGroup: ec2.SecurityGroup;
   public readonly secretsManagerVpcEndpoint: ec2.InterfaceVpcEndpoint;
-  public readonly cognitoIdpEndpointSecurityGroup: ec2.SecurityGroup;
-  public readonly cognitoIdpVpcEndpoint: ec2.InterfaceVpcEndpoint;
+  public readonly cognitoIdpEndpointSecurityGroup?: ec2.SecurityGroup;
+  public readonly cognitoIdpVpcEndpoint?: ec2.InterfaceVpcEndpoint;
   public readonly databaseLambdaVpcConfig: {
     vpc: ec2.IVpc;
     vpcSubnets: ec2.SubnetSelection;
@@ -128,47 +128,50 @@ export class QueueMitraStack extends cdk.Stack {
       {
         vpc: this.vpc,
         service: ec2.InterfaceVpcEndpointAwsService.SECRETS_MANAGER,
-        subnets: {
-          subnetType: ec2.SubnetType.PRIVATE_ISOLATED,
-        },
+        // Dev cost optimization: 1 AZ/ENI (~$9.36/mo); Prod uses both AZs for HA
+        subnets: isProd
+          ? { subnetType: ec2.SubnetType.PRIVATE_ISOLATED }
+          : { subnets: [this.vpc.isolatedSubnets[0]] },
         securityGroups: [this.secretsManagerEndpointSecurityGroup],
         privateDnsEnabled: true,
         open: false,
       }
     );
 
-    // Cognito IDP Interface VPC Endpoint (allows AccountFunction in PRIVATE_ISOLATED subnets to call Cognito User Pool APIs without NAT)
-    this.cognitoIdpEndpointSecurityGroup = new ec2.SecurityGroup(
-      this,
-      'CognitoIdpEndpointSecurityGroup',
-      {
-        vpc: this.vpc,
-        securityGroupName: `queuemitra-${envName}-cognito-idp-vpce-sg`,
-        description: 'Security group for Cognito IDP Interface VPC Endpoint',
-        allowAllOutbound: false,
-      }
-    );
+    // Cognito IDP Interface VPC Endpoint only in production (dev routes Cognito APIs via non-VPC CognitoAdminFunction to save ~$18.72/mo)
+    if (isProd) {
+      this.cognitoIdpEndpointSecurityGroup = new ec2.SecurityGroup(
+        this,
+        'CognitoIdpEndpointSecurityGroup',
+        {
+          vpc: this.vpc,
+          securityGroupName: `queuemitra-${envName}-cognito-idp-vpce-sg`,
+          description: 'Security group for Cognito IDP Interface VPC Endpoint',
+          allowAllOutbound: false,
+        }
+      );
 
-    this.cognitoIdpEndpointSecurityGroup.addIngressRule(
-      this.lambdaSecurityGroup,
-      ec2.Port.tcp(443),
-      'Allow HTTPS (443) to Cognito IDP endpoint from backend Lambda security group only'
-    );
+      this.cognitoIdpEndpointSecurityGroup.addIngressRule(
+        this.lambdaSecurityGroup,
+        ec2.Port.tcp(443),
+        'Allow HTTPS (443) to Cognito IDP endpoint from backend Lambda security group only'
+      );
 
-    this.cognitoIdpVpcEndpoint = new ec2.InterfaceVpcEndpoint(
-      this,
-      'CognitoIdpVpcEndpoint',
-      {
-        vpc: this.vpc,
-        service: new ec2.InterfaceVpcEndpointAwsService('cognito-idp'),
-        subnets: {
-          subnetType: ec2.SubnetType.PRIVATE_ISOLATED,
-        },
-        securityGroups: [this.cognitoIdpEndpointSecurityGroup],
-        privateDnsEnabled: true,
-        open: false,
-      }
-    );
+      this.cognitoIdpVpcEndpoint = new ec2.InterfaceVpcEndpoint(
+        this,
+        'CognitoIdpVpcEndpoint',
+        {
+          vpc: this.vpc,
+          service: new ec2.InterfaceVpcEndpointAwsService('cognito-idp'),
+          subnets: {
+            subnetType: ec2.SubnetType.PRIVATE_ISOLATED,
+          },
+          securityGroups: [this.cognitoIdpEndpointSecurityGroup],
+          privateDnsEnabled: true,
+          open: false,
+        }
+      );
+    }
 
     // Shared VPC configuration for future database-connected Lambda functions
     this.databaseLambdaVpcConfig = {
@@ -556,9 +559,11 @@ export class QueueMitraStack extends cdk.Stack {
         COGNITO_USER_POOL_ID: this.userPool.userPoolId,
         COGNITO_CLIENT_ID: this.userPoolClient.userPoolClientId,
         INTERNAL_SYNC_SECRET_ARN: internalSyncSecret.secretArn,
+        ACCOUNT_FUNCTION_NAME: this.accountFunction.functionName,
       },
     });
     internalSyncSecret.grantRead(this.cognitoAdminFunction);
+    this.accountFunction.grantInvoke(this.cognitoAdminFunction);
 
     this.cognitoAdminFunction.addToRolePolicy(
       new iam.PolicyStatement({
@@ -575,41 +580,41 @@ export class QueueMitraStack extends cdk.Stack {
       this.cognitoAdminFunction
     );
 
-    // Public Account Routes (registration, email confirmation, login, logout)
+    // Public Account Routes (handled by non-VPC CognitoAdminFunction to reach Cognito without NAT/VPCE)
     this.httpApi.addRoutes({
       path: '/api/account/register',
       methods: [apigwv2.HttpMethod.POST],
-      integration: accountIntegration,
+      integration: cognitoAdminIntegration,
     });
     this.httpApi.addRoutes({
       path: '/api/account/confirm',
       methods: [apigwv2.HttpMethod.POST],
-      integration: accountIntegration,
+      integration: cognitoAdminIntegration,
     });
     this.httpApi.addRoutes({
       path: '/api/account/login',
       methods: [apigwv2.HttpMethod.POST],
-      integration: accountIntegration,
+      integration: cognitoAdminIntegration,
     });
     this.httpApi.addRoutes({
       path: '/api/account/refresh',
       methods: [apigwv2.HttpMethod.POST],
-      integration: accountIntegration,
+      integration: cognitoAdminIntegration,
     });
     this.httpApi.addRoutes({
       path: '/api/account/forgot-password',
       methods: [apigwv2.HttpMethod.POST],
-      integration: accountIntegration,
+      integration: cognitoAdminIntegration,
     });
     this.httpApi.addRoutes({
       path: '/api/account/reset-password',
       methods: [apigwv2.HttpMethod.POST],
-      integration: accountIntegration,
+      integration: cognitoAdminIntegration,
     });
     this.httpApi.addRoutes({
       path: '/api/account/logout',
       methods: [apigwv2.HttpMethod.POST],
-      integration: accountIntegration,
+      integration: cognitoAdminIntegration,
     });
 
     // Protected Account Routes (Cognito JWT Authorizer)

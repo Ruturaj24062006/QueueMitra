@@ -1,0 +1,1 @@
+{"success":true,"message":"User profile fetched successfully","data":{"id":"e2e00001-0000-4000-8000-000000000001","cognitoSub":"e2e-admin-sub","fullName":"E2E State Admin","email":"admin.e2e@queuemitra.test","phone":"+919800000001","role":"ADMIN","isActive":true},"timestamp":"2026-12-18T18:29:28.986Z"}

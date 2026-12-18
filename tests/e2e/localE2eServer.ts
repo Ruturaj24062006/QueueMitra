@@ -2,14 +2,14 @@
 // Test-only harness: never deployed to AWS and never connects to AWS RDS or Cognito.
 
 process.env.NODE_ENV ??= 'test';
-process.env.AWS_REGION ??= 'ap-south-1';
+process.env.AWS_REGION ??= 'ap-southeast-2';
 process.env.DATABASE_HOST ??= '127.0.0.1';
 process.env.DATABASE_PORT ??= '5433';
 process.env.DATABASE_NAME ??= 'queuemitra_test';
 process.env.DATABASE_USER ??= 'queuemitra_dev';
 process.env.DATABASE_PASSWORD ??= 'queuemitra_local_pw';
 process.env.DATABASE_SSL ??= 'false';
-process.env.COGNITO_USER_POOL_ID ??= 'ap-south-1_localE2ePool';
+process.env.COGNITO_USER_POOL_ID ??= 'ap-southeast-2_localE2ePool';
 process.env.COGNITO_CLIENT_ID ??= 'local-e2e-client-id';
 
 import * as crypto from 'node:crypto';

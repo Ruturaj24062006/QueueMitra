@@ -1,5 +1,6 @@
 import { CalculateRouteCommand, LocationClient } from '@aws-sdk/client-location';
 import { formatTimeIST } from '../algorithms/eta.js';
+import { DEFAULT_AWS_REGION } from '../config/env.js';
 
 export interface GeoCoordinates {
   latitude: number;
@@ -117,7 +118,7 @@ export class AmazonLocationTravelProvider implements TravelTimeProvider {
 
 export function createDefaultTravelTimeProvider(
   calculatorName = process.env.LOCATION_ROUTE_CALCULATOR_NAME?.trim(),
-  region = process.env.AWS_REGION ?? 'ap-south-1'
+  region = process.env.AWS_REGION ?? DEFAULT_AWS_REGION
 ): TravelTimeProvider {
   if (!calculatorName) {
     return new HaversineTravelProvider();

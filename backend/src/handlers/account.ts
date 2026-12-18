@@ -415,51 +415,94 @@ function formatProfileResponse(user: UserProfileRecord) {
   };
 }
 
+const internalCreateProfileSchema = z
+  .object({
+    internalAction: z.literal('CREATE_USER_PROFILE'),
+    cognitoSub: z.string().min(1),
+    fullName: z.string().min(2).max(150),
+    email: z.string().email(),
+    phone: z.string().min(10).max(20).optional(),
+    role: z.enum(['CITIZEN', 'OFFICER']),
+    isActive: z.boolean(),
+  })
+  .strict();
+
 export async function handler(
-  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  event: APIGatewayProxyEventV2WithJWTAuthorizer | Record<string, unknown>,
   deps: AccountHandlerDeps = {}
 ): Promise<APIGatewayProxyStructuredResultV2> {
-  const method = event.requestContext?.http?.method?.toUpperCase();
-  const path = event.rawPath ?? '';
+  if (
+    typeof event === 'object' &&
+    event !== null &&
+    'internalAction' in event &&
+    (event as { internalAction?: unknown }).internalAction === 'CREATE_USER_PROFILE'
+  ) {
+    try {
+      const input = parseWithSchema(internalCreateProfileSchema, event);
+      const createFn = deps.createUserProfile ?? createUserProfile;
+      const writeAudit = deps.recordAuthAuditLog ?? recordAuthAuditLog;
+      const profile = await createFn({
+        cognitoSub: input.cognitoSub,
+        fullName: input.fullName,
+        email: input.email,
+        phone: input.phone,
+        role: input.role,
+        isActive: input.isActive,
+      });
+      await writeAudit({
+        actorUserId: profile.id,
+        action: input.role === 'OFFICER' ? 'OFFICER_REGISTRATION_REQUESTED' : 'CITIZEN_REGISTERED',
+        entityId: profile.id,
+        metadata: { role: profile.role, isActive: profile.isActive },
+      });
+      return created(profile, 'User profile created');
+    } catch (error) {
+      return fromError(error);
+    }
+  }
+
+  const httpEvent = event as APIGatewayProxyEventV2WithJWTAuthorizer;
+  const method = httpEvent.requestContext?.http?.method?.toUpperCase();
+  const path = httpEvent.rawPath ?? '';
 
   if (method === 'POST' && path.endsWith('/register')) {
-    return registerHandler(event, deps);
+    return registerHandler(httpEvent, deps);
   }
   if (method === 'POST' && path.endsWith('/confirm')) {
-    return confirmEmailHandler(event, deps);
+    return confirmEmailHandler(httpEvent, deps);
   }
   if (method === 'POST' && path.endsWith('/login')) {
-    return loginHandler(event, deps);
+    return loginHandler(httpEvent, deps);
   }
   if (method === 'POST' && path.endsWith('/refresh')) {
-    return refreshHandler(event, deps);
+    return refreshHandler(httpEvent, deps);
   }
   if (method === 'POST' && path.endsWith('/forgot-password')) {
-    return forgotPasswordHandler(event, deps);
+    return forgotPasswordHandler(httpEvent, deps);
   }
   if (method === 'POST' && path.endsWith('/reset-password')) {
-    return resetPasswordHandler(event, deps);
+    return resetPasswordHandler(httpEvent, deps);
   }
   if (method === 'POST' && path.endsWith('/logout')) {
-    return logoutHandler(event, deps);
+    return logoutHandler(httpEvent, deps);
   }
   if (method === 'GET' && path.endsWith('/me')) {
-    return getMeHandler(event, deps);
+    return getMeHandler(httpEvent, deps);
   }
   if (method === 'PATCH' && path.endsWith('/me')) {
-    return updateMeHandler(event, deps);
+    return updateMeHandler(httpEvent, deps);
   }
   if (method === 'GET' && path.endsWith('/notifications/unread-count')) {
-    return unreadCountHandler(event, deps);
+    return unreadCountHandler(httpEvent, deps);
   }
   if (method === 'GET' && path.endsWith('/notifications')) {
-    return listNotificationsHandler(event, deps);
+    return listNotificationsHandler(httpEvent, deps);
   }
   if (method === 'PATCH' && path.endsWith('/notifications/read-all')) {
-    return markAllNotificationsReadHandler(event, deps);
+    return markAllNotificationsReadHandler(httpEvent, deps);
   }
   if (method === 'PATCH' && /\/notifications\/[^/]+\/read$/.test(path)) {
-    return markNotificationReadHandler(event, deps);
+    return markNotificationReadHandler(httpEvent, deps);
   }
 
   return fromError(new NotFoundError('Account endpoint not found'));

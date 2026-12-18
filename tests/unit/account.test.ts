@@ -5,11 +5,13 @@ import type {
 } from 'aws-lambda';
 import {
   getMeHandler,
+  handler as accountHandler,
   loginHandler,
   logoutHandler,
   registerHandler,
   updateMeHandler,
 } from '../../backend/src/handlers/account.js';
+import { handler as cognitoAdminHandler } from '../../backend/src/handlers/cognitoAdmin.js';
 import type { CognitoService } from '../../backend/src/services/cognitoAuth.js';
 import type { UserProfileRecord } from '../../backend/src/repositories/userRepo.js';
 import { requireActiveUser } from '../../backend/src/middleware/auth.js';
@@ -250,5 +252,42 @@ describe('Account Handlers & Active User RBAC', () => {
         .mockResolvedValue(createSampleProfile({ cognitoSub: 'sub-admin', role: 'ADMIN' })),
     });
     expect(ctx.dbUser.role).toBe('ADMIN');
+  });
+
+  it('handles internal CREATE_USER_PROFILE and non-VPC CognitoAdmin public auth routing', async () => {
+    const profile = createSampleProfile();
+    const createUserProfile = vi.fn().mockResolvedValue(profile);
+    const recordAuthAuditLog = vi.fn().mockResolvedValue(undefined);
+
+    const internalRes = await accountHandler(
+      {
+        internalAction: 'CREATE_USER_PROFILE',
+        cognitoSub: 'sub-123',
+        fullName: 'Rohan Joshi',
+        email: 'rohan@example.com',
+        phone: '+919876543210',
+        role: 'CITIZEN',
+        isActive: true,
+      },
+      { createUserProfile, recordAuthAuditLog }
+    );
+    expect(internalRes.statusCode).toBe(201);
+    expect(createUserProfile).toHaveBeenCalledTimes(1);
+
+    const cognito = createMockCognito();
+    const loginEvent = {
+      version: '2.0',
+      routeKey: 'POST /api/account/login',
+      rawPath: '/api/account/login',
+      rawQueryString: '',
+      headers: {},
+      body: JSON.stringify({ email: 'rohan@example.com', password: 'Password!123' }),
+      isBase64Encoded: false,
+      requestContext: { http: { method: 'POST', path: '/api/account/login' } },
+    } as unknown as APIGatewayProxyEventV2;
+
+    const loginRes = await cognitoAdminHandler(loginEvent, { cognito });
+    expect(loginRes.statusCode).toBe(200);
+    expect(cognito.login).toHaveBeenCalledWith('rohan@example.com', 'Password!123');
   });
 });

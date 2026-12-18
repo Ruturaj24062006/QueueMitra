@@ -1,5 +1,6 @@
 import * as crypto from 'node:crypto';
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
+import { DEFAULT_AWS_REGION } from '../config/env.js';
 import { ForbiddenError } from './errors.js';
 
 export interface SyncTicketClaims {
@@ -33,7 +34,7 @@ async function resolveInternalSyncSecret(): Promise<string> {
 
   const secretArn = process.env.INTERNAL_SYNC_SECRET_ARN?.trim();
   if (secretArn) {
-    const region = process.env.AWS_REGION || 'ap-south-1';
+    const region = process.env.AWS_REGION || DEFAULT_AWS_REGION;
     const client = new SecretsManagerClient({ region });
     const res = await client.send(new GetSecretValueCommand({ SecretId: secretArn }));
     if (!res.SecretString) {
