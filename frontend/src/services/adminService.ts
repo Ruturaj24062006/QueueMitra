@@ -1,5 +1,6 @@
 import { apiClient } from './api';
 import type { ApiEnvelope } from '../types/auth';
+import type { ServiceCategoryItem } from '../types/facility';
 import type { QueueStatus } from '../types/queue';
 
 export interface AdminDashboardStats {
@@ -142,6 +143,49 @@ export const adminService = {
     const res = await apiClient.get<ApiEnvelope<PaginatedAuditLogs>>(
       '/api/admin/audit-logs',
       { params }
+    );
+    return res.data.data;
+  },
+
+  async listCategories(): Promise<ServiceCategoryItem[]> {
+    const res = await apiClient.get<ApiEnvelope<{ categories: ServiceCategoryItem[] }>>(
+      '/api/admin/categories'
+    );
+    return res.data.data.categories;
+  },
+
+  async createCategory(payload: {
+    code: string;
+    displayName: string;
+    description?: string;
+    iconName?: string;
+  }): Promise<ServiceCategoryItem> {
+    const res = await apiClient.post<ApiEnvelope<ServiceCategoryItem>>(
+      '/api/admin/categories',
+      payload
+    );
+    return res.data.data;
+  },
+
+  async updateCategory(
+    code: string,
+    payload: {
+      displayName?: string;
+      description?: string | null;
+      iconName?: string | null;
+      isActive?: boolean;
+    }
+  ): Promise<ServiceCategoryItem> {
+    const res = await apiClient.patch<ApiEnvelope<ServiceCategoryItem>>(
+      `/api/admin/categories/${code}`,
+      payload
+    );
+    return res.data.data;
+  },
+
+  async deactivateCategory(code: string): Promise<ServiceCategoryItem> {
+    const res = await apiClient.delete<ApiEnvelope<ServiceCategoryItem>>(
+      `/api/admin/categories/${code}`
     );
     return res.data.data;
   },

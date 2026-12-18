@@ -18,6 +18,7 @@ export interface FacilityRecord {
   postalCode: string;
   latitude: number | null;
   longitude: number | null;
+  hasIndoorWaiting: boolean;
   approvalStatus: FacilityApprovalStatus;
   operatingStatus: FacilityOperatingStatus;
   createdBy: string;
@@ -45,6 +46,7 @@ interface FacilityRow {
   postal_code: string;
   latitude: string | number | null;
   longitude: string | number | null;
+  has_indoor_waiting?: boolean;
   approval_status: FacilityApprovalStatus;
   operating_status: FacilityOperatingStatus;
   created_by: string;
@@ -75,6 +77,7 @@ function mapFacilityRow(row: FacilityRow): FacilityRecord {
     postalCode: row.postal_code,
     latitude: row.latitude !== null ? Number(row.latitude) : null,
     longitude: row.longitude !== null ? Number(row.longitude) : null,
+    hasIndoorWaiting: Boolean(row.has_indoor_waiting),
     approvalStatus: row.approval_status,
     operatingStatus: row.operating_status,
     createdBy: row.created_by,
@@ -98,6 +101,7 @@ export interface CreateFacilityRepoInput {
   postalCode: string;
   latitude?: number;
   longitude?: number;
+  hasIndoorWaiting?: boolean;
   createdBy: string;
 }
 
@@ -109,9 +113,9 @@ export async function createFacility(
       `
       INSERT INTO facilities (
         name, category, description, address, city, state, postal_code,
-        latitude, longitude, approval_status, operating_status, created_by
+        latitude, longitude, has_indoor_waiting, approval_status, operating_status, created_by
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'PENDING', 'CLOSED', $10)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'PENDING', 'CLOSED', $11)
       RETURNING *
       `,
       [
@@ -124,6 +128,7 @@ export async function createFacility(
         input.postalCode,
         input.latitude ?? null,
         input.longitude ?? null,
+        input.hasIndoorWaiting ?? false,
         input.createdBy,
       ]
     );

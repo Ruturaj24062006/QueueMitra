@@ -51,6 +51,18 @@ export const authService = {
     return res.data.data;
   },
 
+  async forgotPassword(email: string): Promise<void> {
+    await apiClient.post('/api/account/forgot-password', { email });
+  },
+
+  async resetPassword(payload: {
+    email: string;
+    code: string;
+    newPassword: string;
+  }): Promise<void> {
+    await apiClient.post('/api/account/reset-password', payload);
+  },
+
   async logout(): Promise<void> {
     const accessToken = getStoredAccessToken();
     try {

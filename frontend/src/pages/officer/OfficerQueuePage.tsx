@@ -40,6 +40,7 @@ export function OfficerQueuePage() {
     callNextDemo,
     updateTokenStatusDemo,
     setQueueStatusDemo,
+    setQueueDelayDemo,
     bookTokenDemo,
   } = useDemo();
 
@@ -56,6 +57,8 @@ export function OfficerQueuePage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [walkInName, setWalkInName] = useState('');
+  const [walkInPhone, setWalkInPhone] = useState('');
+  const [delayInput, setDelayInput] = useState('0');
 
   useEffect(() => {
     async function init() {
@@ -231,16 +234,69 @@ export function OfficerQueuePage() {
     }
   }
 
-  function handleDemoWalkIn() {
-    if (!selectedServiceId) return;
+  async function handleWalkIn() {
+    if (!selectedServiceId || !dashboard?.queue) return;
+    setError(null);
+    setMessage(null);
     if (isDemoMode) {
       const t = bookTokenDemo(selectedServiceId);
       setWalkInName('');
+      setWalkInPhone('');
       setMessage(`Walk-in Token #${t.tokenNumber} issued (Demo).`);
-    } else {
-      setMessage(
-        'In live API mode, citizens book tokens via /facilities or their own Citizen account.'
-      );
+      return;
+    }
+    setActionBusy(true);
+    try {
+      const t = await queueService.issueWalkInToken(dashboard.queue.id, {
+        ...(walkInName.trim() ? { citizenName: walkInName.trim() } : {}),
+        ...(walkInPhone.trim() ? { phone: walkInPhone.trim() } : {}),
+      });
+      setWalkInName('');
+      setWalkInPhone('');
+      setMessage(`Walk-in Token #${t.tokenNumber} issued successfully.`);
+      await refreshQueue();
+    } catch (err: unknown) {
+      const msg =
+        typeof err === 'object' &&
+        err !== null &&
+        'response' in err &&
+        typeof (err as { response?: { data?: { message?: string } } }).response?.data?.message ===
+          'string'
+          ? (err as { response: { data: { message: string } } }).response.data.message
+          : 'Failed to issue walk-in token.';
+      setError(msg);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleApplyDelay() {
+    if (!selectedServiceId || !dashboard?.queue) return;
+    const mins = Math.max(0, Math.min(240, Math.round(Number(delayInput) || 0)));
+    setError(null);
+    setMessage(null);
+    if (isDemoMode) {
+      setQueueDelayDemo(selectedServiceId, mins);
+      setMessage(`Queue delay updated to ${mins} minutes (Demo).`);
+      return;
+    }
+    setActionBusy(true);
+    try {
+      await queueService.setQueueDelay(dashboard.queue.id, mins);
+      setMessage(`Queue delay updated to ${mins} minutes. Waiting citizens have been notified.`);
+      await refreshQueue();
+    } catch (err: unknown) {
+      const msg =
+        typeof err === 'object' &&
+        err !== null &&
+        'response' in err &&
+        typeof (err as { response?: { data?: { message?: string } } }).response?.data?.message ===
+          'string'
+          ? (err as { response: { data: { message: string } } }).response.data.message
+          : 'Failed to update queue delay.';
+      setError(msg);
+    } finally {
+      setActionBusy(false);
     }
   }
 
@@ -543,22 +599,59 @@ export function OfficerQueuePage() {
                 {/* Assisted Walk-in Section */}
                 <div className="border-t border-slate-100 pt-4 space-y-2">
                   <h3 className="text-sm font-bold text-slate-900">Assisted Walk-In Token</h3>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <input
                       type="text"
                       value={walkInName}
                       onChange={(e) => setWalkInName(e.target.value)}
-                      placeholder="Citizen name (optional in Demo)"
-                      className="min-h-[44px] flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                      placeholder="Citizen name (optional)"
+                      className="min-h-[44px] flex-1 min-w-[140px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                    />
+                    <input
+                      type="tel"
+                      value={walkInPhone}
+                      onChange={(e) => setWalkInPhone(e.target.value)}
+                      placeholder="Phone (optional)"
+                      className="min-h-[44px] w-36 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
                     />
                     <button
                       type="button"
-                      onClick={handleDemoWalkIn}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-teal-700 bg-white px-3.5 py-2 text-xs font-semibold text-teal-700 hover:bg-teal-50"
+                      disabled={actionBusy}
+                      onClick={() => void handleWalkIn()}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-teal-700 bg-white px-3.5 py-2 text-xs font-semibold text-teal-700 hover:bg-teal-50 disabled:opacity-50"
                     >
                       <UserPlus className="h-3.5 w-3.5" />
                       Issue Walk-in
                     </button>
+                  </div>
+                </div>
+
+                {/* Queue Delay Control */}
+                <div className="border-t border-slate-100 pt-4 space-y-2">
+                  <h3 className="text-sm font-bold text-slate-900">Queue Delay Adjustment (0–240 min)</h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="number"
+                      min={0}
+                      max={240}
+                      value={delayInput}
+                      onChange={(e) => setDelayInput(e.target.value)}
+                      aria-label="Queue delay minutes"
+                      className="min-h-[44px] w-28 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                    />
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={() => void handleApplyDelay()}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                    >
+                      Apply Delay
+                    </button>
+                    {dashboard?.queue?.delayMinutes ? (
+                      <span className="text-xs font-medium text-amber-800">
+                        Active delay: +{dashboard.queue.delayMinutes} min
+                      </span>
+                    ) : null}
                   </div>
                 </div>
               </section>

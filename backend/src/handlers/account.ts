@@ -3,6 +3,7 @@ import type {
   APIGatewayProxyEventV2WithJWTAuthorizer,
   APIGatewayProxyStructuredResultV2,
 } from 'aws-lambda';
+import { z } from 'zod';
 import {
   requireActiveUser,
   type AuthorizedUserContext,
@@ -342,6 +343,66 @@ export async function markAllNotificationsReadHandler(
   }
 }
 
+const forgotPasswordSchema = z
+  .object({
+    email: z.string().trim().email('Valid email is required'),
+  })
+  .strict();
+
+const resetPasswordSchema = z
+  .object({
+    email: z.string().trim().email('Valid email is required'),
+    code: z.string().trim().min(4, 'Verification code is required').max(20),
+    newPassword: z
+      .string()
+      .min(8, 'Password must be at least 8 characters')
+      .max(128),
+  })
+  .strict();
+
+export async function forgotPasswordHandler(
+  event: APIGatewayProxyEventV2,
+  deps: AccountHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const { email } = parseWithSchema(forgotPasswordSchema, parseJsonBody(event.body));
+    const cognito = deps.cognito ?? createCognitoService();
+    if (!cognito.forgotPassword) {
+      throw new ValidationError('Password reset is not configured');
+    }
+    await cognito.forgotPassword(email);
+    return ok(
+      { email: email.toLowerCase(), resetRequested: true },
+      'If an account exists for this email, a password reset code has been sent.'
+    );
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
+export async function resetPasswordHandler(
+  event: APIGatewayProxyEventV2,
+  deps: AccountHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const { email, code, newPassword } = parseWithSchema(
+      resetPasswordSchema,
+      parseJsonBody(event.body)
+    );
+    const cognito = deps.cognito ?? createCognitoService();
+    if (!cognito.confirmForgotPassword) {
+      throw new ValidationError('Password reset is not configured');
+    }
+    await cognito.confirmForgotPassword(email, code, newPassword);
+    return ok(
+      { email: email.toLowerCase(), passwordReset: true },
+      'Password reset successfully. You can now sign in with your new password.'
+    );
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
 function formatProfileResponse(user: UserProfileRecord) {
   return {
     id: user.id,
@@ -372,6 +433,12 @@ export async function handler(
   }
   if (method === 'POST' && path.endsWith('/refresh')) {
     return refreshHandler(event, deps);
+  }
+  if (method === 'POST' && path.endsWith('/forgot-password')) {
+    return forgotPasswordHandler(event, deps);
+  }
+  if (method === 'POST' && path.endsWith('/reset-password')) {
+    return resetPasswordHandler(event, deps);
   }
   if (method === 'POST' && path.endsWith('/logout')) {
     return logoutHandler(event, deps);

@@ -24,13 +24,19 @@ import {
   type AuditLogItem,
 } from '../../services/adminService';
 import { facilityService } from '../../services/facilityService';
-import type { Facility, FacilityApprovalStatus } from '../../types/facility';
+import type { Facility, FacilityApprovalStatus, ServiceCategoryItem } from '../../types/facility';
 
-type AdminTab = 'overview' | 'facilities' | 'officers' | 'queues' | 'audit';
+type AdminTab = 'overview' | 'facilities' | 'officers' | 'queues' | 'categories' | 'audit';
 
 export function AdminFacilitiesPage() {
   const { isDemoMode } = useAuth();
-  const { state: demoState, approveFacilityDemo, rejectFacilityDemo } = useDemo();
+  const {
+    state: demoState,
+    approveFacilityDemo,
+    rejectFacilityDemo,
+    createCategoryDemo,
+    updateCategoryDemo,
+  } = useDemo();
 
   const [tab, setTab] = useState<AdminTab>('overview');
   const [stats, setStats] = useState<AdminDashboardStats | null>(null);
@@ -44,6 +50,10 @@ export function AdminFacilitiesPage() {
   const [queues, setQueues] = useState<AdminQueueOverview[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [auditActionFilter, setAuditActionFilter] = useState('');
+  const [categories, setCategories] = useState<ServiceCategoryItem[]>([]);
+  const [newCatCode, setNewCatCode] = useState('');
+  const [newCatName, setNewCatName] = useState('');
+  const [newCatDesc, setNewCatDesc] = useState('');
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -127,7 +137,7 @@ export function AdminFacilitiesPage() {
     }
 
     try {
-      const [dash, facList, offList, qList, logRes] = await Promise.all([
+      const [dash, facList, offList, qList, logRes, catList] = await Promise.all([
         adminService.getDashboard(),
         facilityService.listAdminFacilities(),
         adminService.listOfficers(),
@@ -137,12 +147,14 @@ export function AdminFacilitiesPage() {
           page: 1,
           limit: 25,
         }),
+        adminService.listCategories().catch(() => []),
       ]);
       setStats(dash);
       setFacilities(facList);
       setOfficers(offList);
       setQueues(qList);
       setAuditLogs(logRes.logs);
+      setCategories(catList);
     } catch {
       setError('Failed to load admin oversight data.');
     } finally {
@@ -294,6 +306,7 @@ export function AdminFacilitiesPage() {
               ['facilities', 'Facilities'],
               ['officers', 'Officers'],
               ['queues', 'Live Queues'],
+              ['categories', 'Categories'],
               ['audit', 'Audit Logs'],
             ] as const
           ).map(([key, label]) => (
@@ -572,6 +585,123 @@ export function AdminFacilitiesPage() {
                     ))}
                   </div>
                 )}
+              </section>
+            )}
+
+            {tab === 'categories' && (
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-5">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900">Service Categories</h2>
+                  <p className="text-xs text-slate-500">
+                    Manage facility categories available to officers and citizens.
+                  </p>
+                </div>
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!newCatCode.trim() || !newCatName.trim()) return;
+                    setError(null);
+                    setSuccess(null);
+                    if (isDemoMode) {
+                      createCategoryDemo({
+                        code: newCatCode.trim(),
+                        displayName: newCatName.trim(),
+                        description: newCatDesc.trim() || undefined,
+                      });
+                      setCategories(demoState.categories);
+                      setNewCatCode('');
+                      setNewCatName('');
+                      setNewCatDesc('');
+                      setSuccess('Category created (Demo).');
+                      return;
+                    }
+                    try {
+                      const created = await adminService.createCategory({
+                        code: newCatCode.trim().toUpperCase(),
+                        displayName: newCatName.trim(),
+                        description: newCatDesc.trim() || undefined,
+                      });
+                      setCategories((prev) => [...prev, created]);
+                      setNewCatCode('');
+                      setNewCatName('');
+                      setNewCatDesc('');
+                      setSuccess(`Category '${created.displayName}' created.`);
+                    } catch {
+                      setError('Failed to create category.');
+                    }
+                  }}
+                  className="grid grid-cols-1 gap-3 sm:grid-cols-4"
+                >
+                  <input
+                    type="text"
+                    required
+                    value={newCatCode}
+                    onChange={(e) => setNewCatCode(e.target.value)}
+                    placeholder="CODE (e.g. PASSPORT)"
+                    className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={newCatName}
+                    onChange={(e) => setNewCatName(e.target.value)}
+                    placeholder="Display Name"
+                    className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                  />
+                  <input
+                    type="text"
+                    value={newCatDesc}
+                    onChange={(e) => setNewCatDesc(e.target.value)}
+                    placeholder="Description (optional)"
+                    className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                  />
+                  <button
+                    type="submit"
+                    className="min-h-[44px] rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
+                  >
+                    Add Category
+                  </button>
+                </form>
+
+                <div className="space-y-2">
+                  {(isDemoMode ? demoState.categories : categories).map((cat) => (
+                    <div
+                      key={cat.code}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#f8faf9] p-3 text-xs"
+                    >
+                      <div>
+                        <p className="font-bold text-slate-900">
+                          {cat.displayName}{' '}
+                          <span className="font-mono text-[11px] text-slate-500">({cat.code})</span>
+                        </p>
+                        {cat.description && <p className="text-slate-600">{cat.description}</p>}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (isDemoMode) {
+                            updateCategoryDemo(cat.code, { isActive: !cat.isActive });
+                            return;
+                          }
+                          const updated = cat.isActive
+                            ? await adminService.deactivateCategory(cat.code)
+                            : await adminService.updateCategory(cat.code, { isActive: true });
+                          setCategories((prev) =>
+                            prev.map((c) => (c.code === cat.code ? updated : c))
+                          );
+                        }}
+                        className={`min-h-[36px] rounded-lg px-3 py-1 font-semibold ${
+                          cat.isActive
+                            ? 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                            : 'border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                        }`}
+                      >
+                        {cat.isActive ? 'Deactivate' : 'Activate'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </section>
             )}
 

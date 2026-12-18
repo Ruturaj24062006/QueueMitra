@@ -194,6 +194,14 @@ export function LoginPage() {
           <button
             type="button"
             onClick={() => {
+              const cognitoDomain = import.meta.env.VITE_COGNITO_DOMAIN as string | undefined;
+              const clientId = import.meta.env.VITE_COGNITO_CLIENT_ID as string | undefined;
+              const googleEnabled = import.meta.env.VITE_GOOGLE_IDP_ENABLED === 'true';
+              if (googleEnabled && cognitoDomain && clientId) {
+                const redirectUri = encodeURIComponent(`${window.location.origin}/login`);
+                window.location.href = `${cognitoDomain.replace(/\/$/, '')}/oauth2/authorize?identity_provider=Google&redirect_uri=${redirectUri}&response_type=CODE&client_id=${clientId}&scope=email+openid+profile`;
+                return;
+              }
               setShowGooglePanel((v) => !v);
               setError(null);
             }}

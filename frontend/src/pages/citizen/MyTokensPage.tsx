@@ -24,7 +24,7 @@ const ACTIVE_STATUSES = new Set(['BOOKED', 'ARRIVED', 'SERVING']);
 
 export function MyTokensPage() {
   const { user, isDemoMode } = useAuth();
-  const { state: demoState, cancelTokenDemo, getDemoArrivalRecommendation } = useDemo();
+  const { state: demoState, cancelTokenDemo, rejoinTokenDemo, getDemoArrivalRecommendation } = useDemo();
 
   const [tokens, setTokens] = useState<CitizenToken[]>([]);
   const [selected, setSelected] = useState<CitizenToken | null>(null);
@@ -34,6 +34,7 @@ export function MyTokensPage() {
   const [etaError, setEtaError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [rejoiningId, setRejoiningId] = useState<string | null>(null);
   const [confirmCancelToken, setConfirmCancelToken] = useState<CitizenToken | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -148,6 +149,41 @@ export function MyTokensPage() {
     } finally {
       setCancellingId(null);
       setConfirmCancelToken(null);
+    }
+  }
+
+  async function executeRejoin(token: CitizenToken) {
+    setError(null);
+    setSuccess(null);
+    setRejoiningId(token.id);
+
+    if (isDemoMode) {
+      rejoinTokenDemo(token.id);
+      setSuccess(`Token #${token.tokenNumber} rejoined the queue behind waiting citizens.`);
+      setSelected({ ...token, status: 'BOOKED' });
+      setRejoiningId(null);
+      return;
+    }
+
+    try {
+      const updated = await citizenService.rejoinMyToken(token.id);
+      setSuccess(`Token #${updated.tokenNumber} rejoined the queue.`);
+      if (selected?.id === updated.id) {
+        setSelected({ ...selected, ...updated });
+      }
+      await loadTokens();
+    } catch (err: unknown) {
+      const msg =
+        typeof err === 'object' &&
+        err !== null &&
+        'response' in err &&
+        typeof (err as { response?: { data?: { message?: string } } }).response?.data?.message ===
+          'string'
+          ? (err as { response: { data: { message: string } } }).response.data.message
+          : 'Unable to rejoin queue with this token.';
+      setError(msg);
+    } finally {
+      setRejoiningId(null);
     }
   }
 
@@ -333,6 +369,18 @@ export function MyTokensPage() {
                     >
                       <XCircle className="h-4 w-4" />
                       {cancellingId === selected.id ? 'Cancelling...' : 'Cancel Token'}
+                    </button>
+                  )}
+
+                  {selected.status === 'NO_SHOW' && (
+                    <button
+                      type="button"
+                      disabled={rejoiningId === selected.id}
+                      onClick={() => void executeRejoin(selected)}
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-teal-700 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                    >
+                      <RefreshCw className="h-4 w-4" />
+                      {rejoiningId === selected.id ? 'Rejoining...' : 'Rejoin Queue'}
                     </button>
                   )}
                 </div>

@@ -4,7 +4,17 @@ export type FacilityCategory =
   | 'GOVERNMENT_OFFICE'
   | 'RTO'
   | 'SERVICE_CENTER'
-  | 'OTHER';
+  | 'OTHER'
+  | (string & {});
+
+export interface ServiceCategoryItem {
+  id: string;
+  code: string;
+  displayName: string;
+  description: string | null;
+  iconName: string | null;
+  isActive: boolean;
+}
 
 export type FacilityApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 export type FacilityOperatingStatus = 'OPEN' | 'CLOSED' | 'PAUSED';
@@ -29,6 +39,7 @@ export interface Facility {
   postalCode: string;
   latitude: number | null;
   longitude: number | null;
+  hasIndoorWaiting?: boolean;
   approvalStatus: FacilityApprovalStatus;
   operatingStatus: FacilityOperatingStatus;
   createdBy: string;
@@ -52,6 +63,7 @@ export interface CreateFacilityPayload {
   postalCode: string;
   latitude?: number;
   longitude?: number;
+  hasIndoorWaiting?: boolean;
 }
 
 export interface FacilityServiceItem {
@@ -86,6 +98,7 @@ export interface PublicFacilitySummary {
   postalCode: string;
   latitude: number | null;
   longitude: number | null;
+  hasIndoorWaiting?: boolean;
   operatingStatus: FacilityOperatingStatus;
 }
 

@@ -15,6 +15,7 @@ export interface QueueRecord {
   status: QueueStatus;
   currentTokenNumber: number;
   nextTokenNumber: number;
+  delayMinutes?: number;
 }
 
 export interface TokenRecord {
@@ -22,8 +23,12 @@ export interface TokenRecord {
   queueId: string;
   facilityId: string;
   serviceId: string;
-  citizenUserId: string;
+  citizenUserId: string | null;
   citizenName?: string;
+  isWalkIn?: boolean;
+  walkInName?: string | null;
+  walkInPhone?: string | null;
+  queuePosition?: number;
   tokenNumber: number;
   status: TokenStatus;
   bookedAt: string;

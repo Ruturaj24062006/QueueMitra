@@ -531,6 +531,16 @@ export class QueueMitraStack extends cdk.Stack {
       integration: accountIntegration,
     });
     this.httpApi.addRoutes({
+      path: '/api/account/forgot-password',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: accountIntegration,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/account/reset-password',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: accountIntegration,
+    });
+    this.httpApi.addRoutes({
       path: '/api/account/logout',
       methods: [apigwv2.HttpMethod.POST],
       integration: accountIntegration,
@@ -696,6 +706,11 @@ export class QueueMitraStack extends cdk.Stack {
 
     // Public Facility Discovery Routes (unauthenticated)
     this.httpApi.addRoutes({
+      path: '/api/public/categories',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: publicIntegration,
+    });
+    this.httpApi.addRoutes({
       path: '/api/public/facilities',
       methods: [apigwv2.HttpMethod.GET],
       integration: publicIntegration,
@@ -777,6 +792,20 @@ export class QueueMitraStack extends cdk.Stack {
       path: '/api/citizen/tokens/{tokenId}/rejoin',
       methods: [apigwv2.HttpMethod.POST],
       integration: citizenIntegration,
+      authorizer: jwtAuthorizer,
+    });
+
+    // Protected Admin Category Management Routes
+    this.httpApi.addRoutes({
+      path: '/api/admin/categories',
+      methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.POST],
+      integration: adminIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/admin/categories/{code}',
+      methods: [apigwv2.HttpMethod.PATCH, apigwv2.HttpMethod.DELETE],
+      integration: adminIntegration,
       authorizer: jwtAuthorizer,
     });
 

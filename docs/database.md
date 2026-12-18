@@ -72,3 +72,13 @@ When token booking is implemented in later steps, `withTransaction` in `backend/
 4. Allocate `token_number = queue.next_token_number` and increment `queues.next_token_number`.
 5. `INSERT INTO tokens (...)` (protected by `uq_tokens_queue_number`).
 6. `COMMIT` (or `ROLLBACK` on any error).
+
+
+## Migration `005_remaining_features_schema.sql`
+
+- **`queues`**: Added `delay_minutes` (INTEGER, default `0`, check `0..240`).
+- **`tokens`**:
+  - Made `citizen_user_id` nullable to support officer-issued assisted walk-in tokens (`is_walk_in`, `walk_in_name`, `walk_in_phone`).
+  - Added `queue_position`, `rejoin_count`, `rejoined_at`, `called_at`, `grace_minutes`, and `grace_expires_at` for late no-show rejoin and automated grace-timer tracking.
+- **`facilities`**: Added `has_indoor_waiting` (BOOLEAN, default `false`) and dropped the static `facilities_category_check` constraint in favor of dynamic categories.
+- **`service_categories`**: Added dynamic category management table (`id`, `code`, `display_name`, `description`, `icon_name`, `is_active`, `created_at`, `updated_at`), pre-seeded with `RATION_SHOP`, `HOSPITAL`, `GOVERNMENT_OFFICE`, `RTO`, `SERVICE_CENTER`, and `OTHER`.

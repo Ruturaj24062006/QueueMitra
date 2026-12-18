@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { UserProfile, UserRole } from '../types/auth';
-import type { Facility, FacilityServiceItem } from '../types/facility';
+import type { Facility, FacilityServiceItem, ServiceCategoryItem } from '../types/facility';
 import type { CitizenToken, ArrivalRecommendation } from '../services/citizenService';
 import type { NotificationItem } from '../services/notificationService';
 import type { QueueStatus, TokenStatus } from '../types/queue';
@@ -28,10 +28,12 @@ export interface DemoState {
       status: QueueStatus;
       currentTokenNumber: number;
       nextTokenNumber: number;
+      delayMinutes?: number;
     }
   >;
   tokens: DemoTokenItem[];
   notifications: NotificationItem[];
+  categories: ServiceCategoryItem[];
 }
 
 const DEMO_USERS: Record<UserRole, UserProfile> = {
@@ -239,6 +241,14 @@ function buildInitialDemoState(): DemoState {
         createdAt: new Date().toISOString(),
       },
     ],
+    categories: [
+      { id: 'cat-1', code: 'RATION_SHOP', displayName: 'Ration Shop', description: 'PDS & fair price shops', iconName: 'ShoppingBag', isActive: true },
+      { id: 'cat-2', code: 'HOSPITAL', displayName: 'Hospital', description: 'Government clinics & OPD', iconName: 'Hospital', isActive: true },
+      { id: 'cat-3', code: 'GOVERNMENT_OFFICE', displayName: 'Government Office', description: 'District & municipal offices', iconName: 'Landmark', isActive: true },
+      { id: 'cat-4', code: 'RTO', displayName: 'RTO', description: 'Regional Transport Office', iconName: 'Car', isActive: true },
+      { id: 'cat-5', code: 'SERVICE_CENTER', displayName: 'Service Center', description: 'Citizen Seva Kendras', iconName: 'Building2', isActive: true },
+      { id: 'cat-6', code: 'OTHER', displayName: 'Other', description: 'Other public services', iconName: 'Layers', isActive: true },
+    ],
   };
 }
 
@@ -257,12 +267,17 @@ interface DemoContextValue {
     state: string;
     postalCode: string;
     description?: string;
+    hasIndoorWaiting?: boolean;
   }) => Facility;
   bookTokenDemo: (serviceId: string) => DemoTokenItem;
   cancelTokenDemo: (tokenId: string) => void;
+  rejoinTokenDemo: (tokenId: string) => void;
   callNextDemo: (serviceId: string) => void;
   updateTokenStatusDemo: (tokenId: string, nextStatus: TokenStatus) => void;
   setQueueStatusDemo: (serviceId: string, status: QueueStatus) => void;
+  setQueueDelayDemo: (serviceId: string, delayMinutes: number) => void;
+  createCategoryDemo: (input: { code: string; displayName: string; description?: string }) => ServiceCategoryItem;
+  updateCategoryDemo: (code: string, updates: { displayName?: string; isActive?: boolean }) => void;
   markNotificationReadDemo: (id: string) => void;
   getDemoArrivalRecommendation: (token: DemoTokenItem) => ArrivalRecommendation;
 }
@@ -423,6 +438,65 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
+  const rejoinTokenDemo = useCallback((tokenId: string) => {
+    setState((prev) => ({
+      ...prev,
+      tokens: prev.tokens.map((t) =>
+        t.id === tokenId && t.status === 'NO_SHOW'
+          ? { ...t, status: 'BOOKED' as TokenStatus, arrivedAt: null, servingAt: null }
+          : t
+      ),
+    }));
+  }, []);
+
+  const setQueueDelayDemo = useCallback((serviceId: string, delayMinutes: number) => {
+    setState((prev) => {
+      const q = prev.queues[serviceId];
+      if (!q) return prev;
+      return {
+        ...prev,
+        queues: {
+          ...prev.queues,
+          [serviceId]: { ...q, delayMinutes },
+        },
+      };
+    });
+  }, []);
+
+  const createCategoryDemo = useCallback(
+    (input: { code: string; displayName: string; description?: string }): ServiceCategoryItem => {
+      const created: ServiceCategoryItem = {
+        id: `demo-cat-${Date.now()}`,
+        code: input.code.toUpperCase(),
+        displayName: input.displayName,
+        description: input.description ?? null,
+        iconName: null,
+        isActive: true,
+      };
+      setState((prev) => ({ ...prev, categories: [...prev.categories, created] }));
+      return created;
+    },
+    []
+  );
+
+  const updateCategoryDemo = useCallback(
+    (code: string, updates: { displayName?: string; isActive?: boolean }) => {
+      setState((prev) => ({
+        ...prev,
+        categories: prev.categories.map((c) =>
+          c.code === code
+            ? {
+                ...c,
+                ...(updates.displayName !== undefined ? { displayName: updates.displayName } : {}),
+                ...(updates.isActive !== undefined ? { isActive: updates.isActive } : {}),
+              }
+            : c
+        ),
+      }));
+    },
+    []
+  );
+
   const callNextDemo = useCallback((serviceId: string) => {
     setState((prev) => {
       const q = prev.queues[serviceId];
@@ -573,9 +647,13 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         registerFacilityDemo,
         bookTokenDemo,
         cancelTokenDemo,
+        rejoinTokenDemo,
         callNextDemo,
         updateTokenStatusDemo,
         setQueueStatusDemo,
+        setQueueDelayDemo,
+        createCategoryDemo,
+        updateCategoryDemo,
         markNotificationReadDemo,
         getDemoArrivalRecommendation,
       }}

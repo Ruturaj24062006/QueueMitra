@@ -134,6 +134,13 @@ const localCognitoService: CognitoService = {
       tokenType: 'Bearer',
     };
   },
+  async forgotPassword(): Promise<void> {
+    // No-op in local test harness
+  },
+  async confirmForgotPassword(email: string, _code: string, newPassword: string): Promise<void> {
+    const user = localUsersByEmail.get(email.trim().toLowerCase());
+    if (user) user.password = newPassword;
+  },
   async logout(): Promise<void> {
     // No-op in local test harness
   },
@@ -376,6 +383,7 @@ function matchPathParams(
 
 const ROUTE_PARAM_PATTERNS: Array<{ regex: RegExp; keys: string[] }> = [
   { regex: /^\/api\/notifications\/([^/]+)\/read$/, keys: ['notificationId'] },
+  { regex: /^\/api\/admin\/categories\/([^/]+)$/, keys: ['code'] },
   { regex: /^\/api\/admin\/officers\/([^/]+)\/(?:approve|reject|status)$/, keys: ['officerId'] },
   { regex: /^\/api\/admin\/facilities\/([^/]+)(?:\/(?:approve|reject))?$/, keys: ['id'] },
   { regex: /^\/api\/officer\/facilities\/([^/]+)\/(?:services|operating-hours)$/, keys: ['facilityId'] },

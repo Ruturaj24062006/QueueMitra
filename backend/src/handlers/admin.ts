@@ -17,6 +17,12 @@ import {
   updateOfficerStatus,
 } from '../repositories/adminRepo.js';
 import {
+  createServiceCategory,
+  deactivateServiceCategory,
+  listServiceCategories,
+  updateServiceCategory,
+} from '../repositories/categoryRepo.js';
+import {
   approveFacility,
   getFacilityByIdForAdmin,
   listFacilitiesForAdmin,
@@ -49,6 +55,10 @@ export interface AdminHandlerDeps {
   updateOfficerStatus?: typeof updateOfficerStatus;
   listPlatformQueuesForAdmin?: typeof listPlatformQueuesForAdmin;
   listAuditLogsForAdmin?: typeof listAuditLogsForAdmin;
+  listServiceCategories?: typeof listServiceCategories;
+  createServiceCategory?: typeof createServiceCategory;
+  updateServiceCategory?: typeof updateServiceCategory;
+  deactivateServiceCategory?: typeof deactivateServiceCategory;
 }
 
 const officerStatusFilterSchema = z.enum(['PENDING', 'ACTIVE']).optional();
@@ -285,6 +295,95 @@ export async function approveFacilityHandler(
   }
 }
 
+const createCategorySchema = z
+  .object({
+    code: z
+      .string()
+      .trim()
+      .min(2)
+      .max(40)
+      .regex(/^[A-Za-z0-9_]+$/, 'Category code must be alphanumeric with underscores'),
+    displayName: z.string().trim().min(2).max(100),
+    description: z.string().trim().max(500).optional(),
+    iconName: z.string().trim().max(60).optional(),
+  })
+  .strict();
+
+const updateCategorySchema = z
+  .object({
+    displayName: z.string().trim().min(2).max(100).optional(),
+    description: z.string().trim().max(500).nullable().optional(),
+    iconName: z.string().trim().max(60).nullable().optional(),
+    isActive: z.boolean().optional(),
+  })
+  .strict();
+
+export async function listAdminCategoriesHandler(
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  deps: AdminHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    await resolveAdmin(event, deps);
+    const fn = deps.listServiceCategories ?? listServiceCategories;
+    const categories = await fn(false);
+    return ok({ categories }, 'Categories fetched successfully');
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
+export async function createAdminCategoryHandler(
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  deps: AdminHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const { dbUser } = await resolveAdmin(event, deps);
+    const input = parseWithSchema(createCategorySchema, parseJsonBody(event.body));
+    const fn = deps.createServiceCategory ?? createServiceCategory;
+    const category = await fn(input, dbUser.id);
+    return ok(category, 'Category created successfully');
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
+export async function updateAdminCategoryHandler(
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  deps: AdminHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const { dbUser } = await resolveAdmin(event, deps);
+    const code = event.pathParameters?.code;
+    if (!code) {
+      throw new ValidationError('Category code is required');
+    }
+    const input = parseWithSchema(updateCategorySchema, parseJsonBody(event.body));
+    const fn = deps.updateServiceCategory ?? updateServiceCategory;
+    const category = await fn(code, input, dbUser.id);
+    return ok(category, 'Category updated successfully');
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
+export async function deactivateAdminCategoryHandler(
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  deps: AdminHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const { dbUser } = await resolveAdmin(event, deps);
+    const code = event.pathParameters?.code;
+    if (!code) {
+      throw new ValidationError('Category code is required');
+    }
+    const fn = deps.deactivateServiceCategory ?? deactivateServiceCategory;
+    const category = await fn(code, dbUser.id);
+    return ok(category, 'Category deactivated successfully');
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
 export async function rejectFacilityHandler(
   event: APIGatewayProxyEventV2WithJWTAuthorizer,
   deps: AdminHandlerDeps = {}
@@ -308,6 +407,18 @@ export async function handler(
   const method = event.requestContext?.http?.method?.toUpperCase();
   const path = event.rawPath ?? '';
 
+  if (method === 'GET' && path.endsWith('/categories')) {
+    return listAdminCategoriesHandler(event, deps);
+  }
+  if (method === 'POST' && path.endsWith('/categories')) {
+    return createAdminCategoryHandler(event, deps);
+  }
+  if (method === 'PATCH' && /\/categories\/[^/]+$/.test(path)) {
+    return updateAdminCategoryHandler(event, deps);
+  }
+  if (method === 'DELETE' && /\/categories\/[^/]+$/.test(path)) {
+    return deactivateAdminCategoryHandler(event, deps);
+  }
   if (method === 'GET' && path.endsWith('/dashboard')) {
     return getAdminDashboardHandler(event, deps);
   }

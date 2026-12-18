@@ -35,7 +35,7 @@ export const FACILITY_CATEGORIES = [
   'SERVICE_CENTER',
   'OTHER',
 ] as const;
-export type FacilityCategory = (typeof FACILITY_CATEGORIES)[number];
+export type FacilityCategory = (typeof FACILITY_CATEGORIES)[number] | (string & {});
 export type ServiceCategory = FacilityCategory;
 
 export type FacilityApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED';

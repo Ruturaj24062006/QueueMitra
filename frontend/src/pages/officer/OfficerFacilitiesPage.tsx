@@ -71,6 +71,8 @@ export function OfficerFacilitiesPage() {
   const [postalCode, setPostalCode] = useState('');
   const [latitude, setLatitude] = useState('');
   const [longitude, setLongitude] = useState('');
+  const [hasIndoorWaiting, setHasIndoorWaiting] = useState(false);
+  const [dynamicCategories, setDynamicCategories] = useState<Array<{ value: string; label: string }>>([]);
 
   // Service form
   const [serviceName, setServiceName] = useState('');
@@ -83,12 +85,23 @@ export function OfficerFacilitiesPage() {
     setError(null);
     if (isDemoMode) {
       setFacilities(demoState.facilities);
+      setDynamicCategories(
+        demoState.categories
+          .filter((c) => c.isActive)
+          .map((c) => ({ value: c.code, label: c.displayName }))
+      );
       setLoading(false);
       return;
     }
     try {
-      const list = await facilityService.listOfficerFacilities();
+      const [list, cats] = await Promise.all([
+        facilityService.listOfficerFacilities(),
+        facilityService.listPublicCategories().catch(() => []),
+      ]);
       setFacilities(list);
+      if (cats.length > 0) {
+        setDynamicCategories(cats.map((c) => ({ value: c.code, label: c.displayName })));
+      }
     } catch {
       setError('Unable to load your facilities.');
     } finally {
@@ -165,6 +178,7 @@ export function OfficerFacilitiesPage() {
         postalCode,
         latitude: latitude ? Number(latitude) : undefined,
         longitude: longitude ? Number(longitude) : undefined,
+        hasIndoorWaiting,
       });
       setSuccess('Facility registration submitted for government admin approval.');
       setName('');
@@ -175,6 +189,7 @@ export function OfficerFacilitiesPage() {
       setPostalCode('');
       setLatitude('');
       setLongitude('');
+      setHasIndoorWaiting(false);
       await loadFacilities();
     } catch (err: unknown) {
       const msg =
@@ -311,7 +326,7 @@ export function OfficerFacilitiesPage() {
                 onChange={(e) => setCategory(e.target.value as FacilityCategory)}
                 className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
               >
-                {CATEGORIES.map((c) => (
+                {(dynamicCategories.length > 0 ? dynamicCategories : CATEGORIES).map((c) => (
                   <option key={c.value} value={c.value}>
                     {c.label}
                   </option>
@@ -376,6 +391,15 @@ export function OfficerFacilitiesPage() {
                   className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
                 />
               </div>
+              <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={hasIndoorWaiting}
+                  onChange={(e) => setHasIndoorWaiting(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                />
+                <span>Facility has sheltered indoor waiting area</span>
+              </label>
               <button
                 type="submit"
                 disabled={submitting}

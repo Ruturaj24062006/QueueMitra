@@ -61,6 +61,9 @@ export function DiscoverFacilitiesPage() {
   const [category, setCategory] = useState<'' | FacilityCategory>(
     (searchParams.get('category') as FacilityCategory) || ''
   );
+  const [dynamicCategories, setDynamicCategories] = useState<
+    Array<{ value: '' | FacilityCategory; label: string }>
+  >([]);
   const [facilities, setFacilities] = useState<PublicFacilitySummary[]>([]);
   const [selected, setSelected] = useState<PublicFacilitySummary | null>(null);
   const [services, setServices] = useState<FacilityServiceItem[]>([]);
@@ -95,6 +98,12 @@ export function DiscoverFacilitiesPage() {
     setError(null);
 
     if (isDemoMode) {
+      setDynamicCategories([
+        { value: '', label: 'All Categories' },
+        ...demoState.categories
+          .filter((c) => c.isActive)
+          .map((c) => ({ value: c.code as FacilityCategory, label: c.displayName })),
+      ]);
       const q = search.trim().toLowerCase();
       const filtered = demoState.facilities.filter(
         (f) =>
@@ -108,11 +117,20 @@ export function DiscoverFacilitiesPage() {
     }
 
     try {
-      const res = await facilityService.listPublicFacilities({
-        search: search.trim() || undefined,
-        category: category || undefined,
-      });
+      const [res, cats] = await Promise.all([
+        facilityService.listPublicFacilities({
+          search: search.trim() || undefined,
+          category: category || undefined,
+        }),
+        facilityService.listPublicCategories().catch(() => []),
+      ]);
       setFacilities(res.facilities);
+      if (cats.length > 0) {
+        setDynamicCategories([
+          { value: '', label: 'All Categories' },
+          ...cats.map((c) => ({ value: c.code as FacilityCategory, label: c.displayName })),
+        ]);
+      }
     } catch {
       setError('Unable to load public facilities right now.');
     } finally {
@@ -336,7 +354,7 @@ export function DiscoverFacilitiesPage() {
           onChange={(e) => setCategory(e.target.value as '' | FacilityCategory)}
           className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
         >
-          {CATEGORIES.map((c) => (
+        {(dynamicCategories.length > 0 ? dynamicCategories : CATEGORIES).map((c) => (
             <option key={c.label} value={c.value}>
               {c.label}
             </option>
@@ -422,9 +440,16 @@ export function DiscoverFacilitiesPage() {
                   <h2 className="font-semibold text-slate-900">{facility.name}</h2>
                   <StatusBadge status={facility.operatingStatus} />
                 </div>
-                <p className="mt-1.5 flex items-center gap-1 text-xs text-slate-600">
+                <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
                   <MapPin className="h-3.5 w-3.5 text-teal-700" />
-                  {facility.city}, {facility.state} · {facility.category}
+                  <span>
+                    {facility.city}, {facility.state} · {facility.category}
+                  </span>
+                  {facility.hasIndoorWaiting && (
+                    <span className="rounded-full bg-teal-50 border border-teal-200 px-2 py-0.5 text-[10px] font-semibold text-teal-800">
+                      Indoor Waiting
+                    </span>
+                  )}
                 </p>
               </button>
             ))

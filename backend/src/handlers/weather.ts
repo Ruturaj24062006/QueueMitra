@@ -2,6 +2,11 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from '
 import { z } from 'zod';
 import { computeArrivalRecommendation } from '../algorithms/arrival.js';
 import type { EtaCalculationResult } from '../algorithms/eta.js';
+import {
+  calculateWinterTravelAdjustment,
+  type TravelTimeProvider,
+} from '../location/travelTimeService.js';
+import { isFogCondition } from '../services/graceTimer.js';
 import { AppError, ValidationError } from '../utils/errors.js';
 import { fromError, ok } from '../utils/response.js';
 import { parseWithSchema } from '../validators/common.js';
@@ -43,11 +48,15 @@ const arrivalEvaluateSchema = z
     eta: etaPayloadSchema,
     latitude: z.number().min(-90).max(90).nullable().optional(),
     longitude: z.number().min(-180).max(180).nullable().optional(),
+    hasIndoorWaiting: z.boolean().optional(),
+    originLatitude: z.number().min(-90).max(90).nullable().optional(),
+    originLongitude: z.number().min(-180).max(180).nullable().optional(),
   })
   .strict();
 
 export interface WeatherHandlerDeps {
   weatherService?: Pick<WeatherService, 'getWeather'>;
+  travelTimeProvider?: TravelTimeProvider;
 }
 
 function parseJsonBody(rawBody: string | undefined): unknown {
@@ -78,10 +87,14 @@ export async function handler(
     const svc = deps.weatherService ?? defaultWeatherService;
 
     if (method === 'POST' && path.endsWith('/arrival')) {
-      const { eta, latitude, longitude } = parseWithSchema(
-        arrivalEvaluateSchema,
-        parseJsonBody(event.body)
-      );
+      const {
+        eta,
+        latitude,
+        longitude,
+        hasIndoorWaiting,
+        originLatitude,
+        originLongitude,
+      } = parseWithSchema(arrivalEvaluateSchema, parseJsonBody(event.body));
 
       const hasCoords = isValidCoordinates(latitude, longitude);
       const weather =
@@ -93,9 +106,35 @@ export async function handler(
         eta: eta as EtaCalculationResult,
         weather,
         hasFacilityCoordinates: hasCoords,
+        hasIndoorWaiting,
       });
 
-      return ok(recommendation, 'Arrival recommendation evaluated successfully');
+      const hasOrigin = isValidCoordinates(originLatitude, originLongitude);
+      const travel =
+        hasCoords &&
+        hasOrigin &&
+        typeof latitude === 'number' &&
+        typeof longitude === 'number' &&
+        typeof originLatitude === 'number' &&
+        typeof originLongitude === 'number'
+          ? await calculateWinterTravelAdjustment({
+              origin: { latitude: originLatitude, longitude: originLongitude },
+              destination: { latitude, longitude },
+              isFoggy: isFogCondition({
+                weatherCode: weather?.weatherCode ?? null,
+                visibilityMeters: weather?.visibilityMeters ?? null,
+              }),
+              provider: deps.travelTimeProvider,
+            })
+          : null;
+
+      return ok(
+        {
+          ...recommendation,
+          ...(travel ? { travel } : {}),
+        },
+        'Arrival recommendation evaluated successfully'
+      );
     }
 
     const { lat, lon } = parseWithSchema(

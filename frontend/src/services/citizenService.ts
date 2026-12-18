@@ -145,6 +145,13 @@ export const citizenService = {
     return res.data.data;
   },
 
+  async rejoinMyToken(tokenId: string): Promise<CitizenToken> {
+    const res = await apiClient.post<ApiEnvelope<CitizenToken>>(
+      `/api/citizen/tokens/${tokenId}/rejoin`
+    );
+    return res.data.data;
+  },
+
   async getMyTokenEta(tokenId: string): Promise<TokenEta> {
     const res = await apiClient.get<ApiEnvelope<TokenEta>>(
       `/api/citizen/tokens/${tokenId}/eta`

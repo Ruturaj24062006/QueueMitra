@@ -84,11 +84,16 @@ describe('Phases 1-5 Features', () => {
     it('adds delayMinutes to estimatedWaitMinutes and orders by queuePosition', () => {
       const now = new Date('2026-01-15T05:00:00.000Z');
       const result = calculateQueueEta({
+        queueId: VALID_QUEUE_ID,
         queueStatus: 'OPEN',
-        queueDate: '2026-01-15',
-        fallbackAverageMinutes: 10,
+        fallbackServiceMinutes: 10,
         delayMinutes: 15,
-        targetTokenId: 'tok-rejoined',
+        targetToken: {
+          id: 'tok-rejoined',
+          tokenNumber: 2,
+          queuePosition: 5,
+          status: 'BOOKED',
+        },
         now,
         tokens: [
           {
@@ -96,16 +101,14 @@ describe('Phases 1-5 Features', () => {
             tokenNumber: 1,
             queuePosition: 1,
             status: 'BOOKED',
-            arrivedAt: null,
             servingAt: null,
             completedAt: null,
           },
           {
             id: 'tok-rejoined',
             tokenNumber: 2,
-            queuePosition: 5, // rejoined behind tok-3
+            queuePosition: 5,
             status: 'BOOKED',
-            arrivedAt: null,
             servingAt: null,
             completedAt: null,
           },
@@ -114,15 +117,15 @@ describe('Phases 1-5 Features', () => {
             tokenNumber: 3,
             queuePosition: 3,
             status: 'BOOKED',
-            arrivedAt: null,
             servingAt: null,
             completedAt: null,
           },
         ],
       });
 
-      expect(result.peopleAhead).toBe(2); // tok-1 and tok-3 are ahead
+      expect(result.tokensAhead).toBe(2); // tok-1 and tok-3 are ahead
       expect(result.estimatedWaitMinutes).toBe(35); // 2 * 10 + 15 delay
+      expect(result.delayMinutes).toBe(15);
     });
 
     it('delayQueueHandler validates delay range 0-240 and updates delay', async () => {
@@ -157,38 +160,63 @@ describe('Phases 1-5 Features', () => {
   });
 
   describe('Phase 3 & 4: Grace Timer, No-Show & Jobs', () => {
-    it('detects fog conditions and computes 10 vs 15 minute grace periods', () => {
-      expect(isFogCondition(45)).toBe(true);
-      expect(isFogCondition(3, 800)).toBe(true);
-      expect(isFogCondition(0, 5000)).toBe(false);
+    it('detects fog conditions and computes 10 vs 20 minute grace periods', () => {
+      expect(isFogCondition({ weatherCode: 45 })).toBe(true);
+      expect(isFogCondition({ weatherCode: 3, visibilityMeters: 800 })).toBe(true);
+      expect(isFogCondition({ weatherCode: 0, visibilityMeters: 5000 })).toBe(false);
 
-      expect(resolveGracePeriodMinutes(false)).toBe(10);
-      expect(resolveGracePeriodMinutes(true)).toBe(15);
+      expect(resolveGracePeriodMinutes({ weatherCode: 0, visibilityMeters: 5000 }).graceMinutes).toBe(10);
+      expect(resolveGracePeriodMinutes({ weatherCode: 45 }).graceMinutes).toBe(20);
     });
 
     it('noshow handler processes valid token payload', async () => {
-      const processGrace = vi.fn().mockResolvedValue({ markedNoShow: true, reason: 'expired' });
+      const processExpiredGraceToken = vi.fn().mockResolvedValue({
+        tokenId: VALID_TOKEN_ID,
+        markedNoShow: true,
+        reason: 'expired',
+      });
       const out = await noShowHandler(
         { tokenId: VALID_TOKEN_ID, queueId: VALID_QUEUE_ID },
-        { processGrace }
+        { processExpiredGraceToken }
       );
       expect(out.markedNoShow).toBe(true);
-      expect(processGrace).toHaveBeenCalledWith(VALID_TOKEN_ID);
+      expect(processExpiredGraceToken).toHaveBeenCalledWith(VALID_TOKEN_ID, VALID_QUEUE_ID);
     });
 
     it('jobs handler runs scheduled grace checks, reminders, and stale queue closures', async () => {
-      const expireGrace = vi.fn().mockResolvedValue(2);
-      const sendReminders = vi.fn().mockResolvedValue(3);
-      const closeStaleQueues = vi.fn().mockResolvedValue(1);
+      const queryFn = vi.fn()
+        // 1. Expired grace query
+        .mockResolvedValueOnce({ rows: [{ id: VALID_TOKEN_ID, queue_id: VALID_QUEUE_ID }] })
+        // 2. Turn reminder query
+        .mockResolvedValueOnce({ rows: [] })
+        // 3. Stale queue close query
+        .mockResolvedValueOnce({ rows: [{ id: VALID_QUEUE_ID }] });
+
+      const processGraceFn = vi.fn().mockResolvedValue({
+        tokenId: VALID_TOKEN_ID,
+        markedNoShow: true,
+        reason: 'expired',
+      });
+
+      const txRunner = vi.fn(async (fn: (client: unknown) => Promise<unknown>) =>
+        fn({ query: vi.fn().mockResolvedValue({ rows: [{ id: VALID_QUEUE_ID }] }) })
+      );
+
       const result = await jobsHandler(
         { source: 'aws.events' },
-        { expireGrace, sendReminders, closeStaleQueues }
+        {
+          queryFn: queryFn as never,
+          txRunner: txRunner as never,
+          processGraceFn,
+        }
       );
 
       expect(result).toEqual({
-        expiredGraceTokens: 2,
-        leaveNowRemindersSent: 3,
-        staleQueuesClosed: 1,
+        expiredGraceProcessed: 1,
+        expiredGraceMarkedNoShow: 1,
+        remindersSent: 0,
+        queuesAutoClosed: 1,
+        errors: 0,
       });
     });
   });

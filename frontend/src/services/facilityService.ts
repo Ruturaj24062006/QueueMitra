@@ -9,9 +9,17 @@ import type {
   OperatingHourEntry,
   PaginatedPublicFacilities,
   PublicFacilitySummary,
+  ServiceCategoryItem,
 } from '../types/facility';
 
 export const facilityService = {
+  async listPublicCategories(): Promise<ServiceCategoryItem[]> {
+    const res = await apiClient.get<ApiEnvelope<{ categories: ServiceCategoryItem[] }>>(
+      '/api/public/categories'
+    );
+    return res.data.data.categories;
+  },
+
   // Officer facility endpoints
   async registerFacility(payload: CreateFacilityPayload): Promise<Facility> {
     const res = await apiClient.post<ApiEnvelope<Facility>>(

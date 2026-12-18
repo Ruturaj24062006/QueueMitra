@@ -1,6 +1,9 @@
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 import { z } from 'zod';
 import {
+  listServiceCategories,
+} from '../repositories/categoryRepo.js';
+import {
   findAlternativeFacilities,
   getPublicFacilityById,
   getPublicFacilityOperatingHours,
@@ -29,6 +32,20 @@ export interface PublicHandlerDeps {
   getPublicFacilityOperatingHours?: typeof getPublicFacilityOperatingHours;
   getPublicServiceQueueToday?: typeof getPublicServiceQueueToday;
   findAlternativeFacilities?: typeof findAlternativeFacilities;
+  listServiceCategories?: typeof listServiceCategories;
+}
+
+export async function listPublicCategoriesHandler(
+  _event: APIGatewayProxyEventV2,
+  deps: PublicHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const listFn = deps.listServiceCategories ?? listServiceCategories;
+    const categories = await listFn(true);
+    return ok({ categories }, 'Service categories fetched successfully');
+  } catch (error) {
+    return fromError(error);
+  }
 }
 
 export async function listPublicFacilitiesHandler(
@@ -153,6 +170,9 @@ export async function handler(
   const method = event.requestContext?.http?.method?.toUpperCase();
   const path = event.rawPath ?? '';
 
+  if (method === 'GET' && path.endsWith('/categories')) {
+    return listPublicCategoriesHandler(event, deps);
+  }
   if (method === 'GET' && path.endsWith('/facilities')) {
     return listPublicFacilitiesHandler(event, deps);
   }

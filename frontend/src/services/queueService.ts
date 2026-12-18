@@ -98,4 +98,23 @@ export const queueService = {
     );
     return enrichArrivalWithWeather(res.data.data);
   },
+
+  async setQueueDelay(queueId: string, delayMinutes: number): Promise<QueueRecord> {
+    const res = await apiClient.post<ApiEnvelope<QueueRecord>>(
+      `/api/officer/queues/${queueId}/delay`,
+      { delayMinutes }
+    );
+    return res.data.data;
+  },
+
+  async issueWalkInToken(
+    queueId: string,
+    payload?: { citizenName?: string; phone?: string }
+  ): Promise<TokenRecord> {
+    const res = await apiClient.post<ApiEnvelope<TokenRecord>>(
+      `/api/officer/queues/${queueId}/walk-in`,
+      payload ?? {}
+    );
+    return res.data.data;
+  },
 };

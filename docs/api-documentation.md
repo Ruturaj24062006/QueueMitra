@@ -111,3 +111,27 @@ Errors return:
 - **`GET /api/admin/facilities/{id}`** — Returns full facility details.
 - **`POST /api/admin/facilities/{id}/approve`** — Transactionally approves a facility, records `approved_by` and `approved_at`, and logs `FACILITY_APPROVED` in `audit_logs` (blocks self-approval).
 - **`POST /api/admin/facilities/{id}/reject`** — Transactionally rejects a facility with a required `reason` (`rejection_reason`), records `rejected_by`/`rejected_at`, and logs `FACILITY_REJECTED` in `audit_logs`.
+
+
+## Additional Application Endpoints (Phases 1–8)
+
+### Officer Queue Delay & Walk-In
+- **`POST /api/officer/queues/{queueId}/delay`** — Sets queue delay (`delayMinutes`: `0–240`), updates ETA calculations, notifies waiting citizens in-app, and writes `QUEUE_DELAY_UPDATED` to `audit_logs`.
+- **`POST /api/officer/queues/{queueId}/walk-in`** — Issues an assisted walk-in token (`citizenName` and `phone` optional) inside a locked PostgreSQL transaction respecting daily capacity.
+
+### Citizen Late Rejoin
+- **`POST /api/citizen/tokens/{tokenId}/rejoin`** — Allows a citizen's `NO_SHOW` token (single rejoin limit) to rejoin behind up to 2 waiting tokens when the queue is `OPEN` and under capacity.
+
+### Winter Travel Intelligence & Public Categories
+- **`POST /api/public/arrival`** — Evaluates winter arrival recommendation (Open-Meteo weather + `hasIndoorWaiting` advisory + optional 25% fog travel-time buffer via `travelTimeService`).
+- **`GET /api/public/categories`** — Lists active dynamic service categories from `service_categories`.
+
+### Admin Category Management
+- **`GET /api/admin/categories`** — Lists all service categories (active and inactive).
+- **`POST /api/admin/categories`** — Creates a new service category (`code`, `displayName`, optional `description`, `iconName`).
+- **`PATCH /api/admin/categories/{code}`** — Updates a category's display details or active status.
+- **`DELETE /api/admin/categories/{code}`** — Soft-deactivates a category (`is_active = false`).
+
+### Account Password Recovery
+- **`POST /api/account/forgot-password`** — Initiates Cognito `ForgotPasswordCommand` for a registered email.
+- **`POST /api/account/reset-password`** — Confirms password reset via Cognito `ConfirmForgotPasswordCommand` (`email`, `code`, `newPassword`).

@@ -111,9 +111,10 @@ function createInMemoryState() {
         postal_code: params[6],
         latitude: params[7],
         longitude: params[8],
+        has_indoor_waiting: Boolean(params[9]),
         approval_status: 'PENDING',
         operating_status: 'OPEN',
-        created_by: params[9],
+        created_by: params[10],
         approved_by: null,
         approved_at: null,
         rejection_reason: null,
@@ -306,10 +307,10 @@ function createInMemoryState() {
       );
       return { rows: found ? [found] : [] };
     }
-    if (s.includes("status IN ('ARRIVED', 'BOOKED')") && s.includes('ORDER BY token_number ASC')) {
+    if (s.includes("status IN ('ARRIVED', 'BOOKED')") && s.includes('token_number ASC')) {
       const list = Array.from(tokens.values())
         .filter((t) => t.queue_id === params[0] && ['ARRIVED', 'BOOKED'].includes(t.status))
-        .sort((a, b) => a.token_number - b.token_number);
+        .sort((a, b) => (a.queue_position ?? a.token_number) - (b.queue_position ?? b.token_number));
       return { rows: list.slice(0, 1) };
     }
     if (s.startsWith('SELECT * FROM tokens WHERE id = $1')) {

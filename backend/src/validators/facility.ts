@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { FACILITY_CATEGORIES } from '../types.js';
 
 export const createFacilitySchema = z
   .object({
@@ -8,7 +7,13 @@ export const createFacilitySchema = z
       .trim()
       .min(3, 'Facility name must be at least 3 characters')
       .max(200, 'Facility name must not exceed 200 characters'),
-    category: z.enum(FACILITY_CATEGORIES),
+    category: z
+      .string()
+      .trim()
+      .min(2)
+      .max(50)
+      .transform((v) => v.toUpperCase())
+      .refine((v) => /^[A-Z0-9_]+$/.test(v), 'Category must be uppercase alphanumeric/underscore'),
     description: z
       .string()
       .trim()
@@ -35,6 +40,7 @@ export const createFacilitySchema = z
       .regex(/^\d{6}$/, 'Postal code must be a valid 6-digit Indian PIN code'),
     latitude: z.number().min(-90).max(90).optional(),
     longitude: z.number().min(-180).max(180).optional(),
+    hasIndoorWaiting: z.boolean().optional(),
   })
   .strict();
 

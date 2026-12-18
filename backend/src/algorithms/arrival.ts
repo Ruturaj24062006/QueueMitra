@@ -41,6 +41,7 @@ export interface ArrivalRecommendationResult {
   suggestedArrivalWindow: EtaArrivalRange | null;
   weatherAvailable: boolean;
   weather: ArrivalWeatherSummary | null;
+  hasIndoorWaiting?: boolean;
   advisory: string | null;
   advisoryFlags: string[];
   reason: string;
@@ -82,6 +83,7 @@ export function computeArrivalRecommendation(params: {
   eta: EtaCalculationResult;
   weather: NormalizedWeather | null;
   hasFacilityCoordinates: boolean;
+  hasIndoorWaiting?: boolean;
   now?: Date;
   thresholds?: Partial<WinterArrivalThresholds>;
 }): ArrivalRecommendationResult {
@@ -176,7 +178,9 @@ export function computeArrivalRecommendation(params: {
   ) {
     flags.push('SEVERE_COLD');
     advisoryParts.push(
-      `Very cold feels-like temperature (${effectiveApparentTemp}°C). Avoid arriving too early to minimize outdoor waiting.`
+      params.hasIndoorWaiting
+        ? `Very cold feels-like temperature (${effectiveApparentTemp}°C). This facility provides indoor waiting; dress warmly for travel.`
+        : `Very cold feels-like temperature (${effectiveApparentTemp}°C). Avoid arriving too early to minimize outdoor waiting.`
     );
   } else if (
     effectiveApparentTemp !== null &&
@@ -184,7 +188,9 @@ export function computeArrivalRecommendation(params: {
   ) {
     flags.push('COLD_WEATHER');
     advisoryParts.push(
-      `Chilly conditions (${effectiveApparentTemp}°C feels-like). Dress warmly and plan arrival close to your turn.`
+      params.hasIndoorWaiting
+        ? `Chilly conditions (${effectiveApparentTemp}°C feels-like). Indoor waiting is available at this facility.`
+        : `Chilly conditions (${effectiveApparentTemp}°C feels-like). Dress warmly and plan arrival close to your turn.`
     );
   }
 
@@ -224,6 +230,7 @@ export function computeArrivalRecommendation(params: {
     suggestedArrivalWindow: suggestedWindow,
     weatherAvailable: true,
     weather: weatherSummary,
+    ...(params.hasIndoorWaiting !== undefined ? { hasIndoorWaiting: params.hasIndoorWaiting } : {}),
     advisory,
     advisoryFlags: flags,
     reason:

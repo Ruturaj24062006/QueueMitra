@@ -2,7 +2,9 @@ import {
   AdminAddUserToGroupCommand,
   AdminRemoveUserFromGroupCommand,
   CognitoIdentityProviderClient,
+  ConfirmForgotPasswordCommand,
   ConfirmSignUpCommand,
+  ForgotPasswordCommand,
   GlobalSignOutCommand,
   InitiateAuthCommand,
   SignUpCommand,
@@ -44,6 +46,8 @@ export interface CognitoService {
   confirmSignUp(email: string, code: string): Promise<void>;
   login(email: string, password: string): Promise<CognitoLoginResult>;
   refreshTokens?(refreshToken: string): Promise<CognitoLoginResult>;
+  forgotPassword?(email: string): Promise<void>;
+  confirmForgotPassword?(email: string, code: string, newPassword: string): Promise<void>;
   logout(accessToken: string): Promise<void>;
 }
 
@@ -267,6 +271,40 @@ export function createCognitoService(
           expiresIn: auth.ExpiresIn ?? 3600,
           tokenType: auth.TokenType ?? 'Bearer',
         };
+      } catch (err) {
+        mapCognitoError(err);
+      }
+    },
+
+    async forgotPassword(email: string): Promise<void> {
+      const { client, clientId } = getClientAndConfig();
+      try {
+        await client.send(
+          new ForgotPasswordCommand({
+            ClientId: clientId,
+            Username: email.trim().toLowerCase(),
+          })
+        );
+      } catch (err) {
+        mapCognitoError(err);
+      }
+    },
+
+    async confirmForgotPassword(
+      email: string,
+      code: string,
+      newPassword: string
+    ): Promise<void> {
+      const { client, clientId } = getClientAndConfig();
+      try {
+        await client.send(
+          new ConfirmForgotPasswordCommand({
+            ClientId: clientId,
+            Username: email.trim().toLowerCase(),
+            ConfirmationCode: code.trim(),
+            Password: newPassword,
+          })
+        );
       } catch (err) {
         mapCognitoError(err);
       }
