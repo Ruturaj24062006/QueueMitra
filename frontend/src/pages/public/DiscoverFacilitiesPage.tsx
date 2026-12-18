@@ -5,12 +5,14 @@ import {
   Compass,
   MapPin,
   Navigation,
+  QrCode,
   Search,
   Snowflake,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useDemo } from '../../context/DemoContext';
 import { PortalLayout } from '../../layouts/PortalLayout';
+import { QrScannerModal } from '../../components/qr/QrScannerModal';
 import {
   EmptyState,
   ErrorState,
@@ -83,6 +85,10 @@ export function DiscoverFacilitiesPage() {
     usedCoordinates: boolean;
   } | null>(null);
   const [altLoading, setAltLoading] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+
+  const qrFacilityId = searchParams.get('facilityId');
+  const qrServiceId = searchParams.get('serviceId');
 
   const loadFacilities = useCallback(async () => {
     setLoading(true);
@@ -117,6 +123,15 @@ export function DiscoverFacilitiesPage() {
   useEffect(() => {
     void loadFacilities();
   }, [loadFacilities]);
+
+  useEffect(() => {
+    if (!qrFacilityId || facilities.length === 0) return;
+    if (selected?.id === qrFacilityId) return;
+    const match = facilities.find((f) => f.id === qrFacilityId);
+    if (match) {
+      void selectFacility(match);
+    }
+  }, [qrFacilityId, facilities]);
 
   async function selectFacility(facility: PublicFacilitySummary, resetMessages = true) {
     setSelected(facility);
@@ -335,6 +350,14 @@ export function DiscoverFacilitiesPage() {
         </button>
         <button
           type="button"
+          onClick={() => setScannerOpen(true)}
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-teal-700 bg-white px-4 py-2 text-xs font-semibold text-teal-700 hover:bg-teal-50"
+        >
+          <QrCode className="h-3.5 w-3.5" />
+          Scan QR Code
+        </button>
+        <button
+          type="button"
           onClick={handleRequestLocation}
           className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
         >
@@ -431,11 +454,21 @@ export function DiscoverFacilitiesPage() {
                   <ul className="mt-2 space-y-3">
                     {services.map((svc) => {
                       const q = availability[svc.id];
+                      const isQrHighlighted = qrServiceId === svc.id;
                       return (
                         <li
                           key={svc.id}
-                          className="rounded-xl border border-slate-200 bg-[#f8faf9] p-3.5 text-xs space-y-2"
+                          className={`rounded-xl border p-3.5 text-xs space-y-2 ${
+                            isQrHighlighted
+                              ? 'border-teal-600 bg-teal-50/50 ring-2 ring-teal-500/20'
+                              : 'border-slate-200 bg-[#f8faf9]'
+                          }`}
                         >
+                          {isQrHighlighted && (
+                            <span className="inline-block rounded-full bg-teal-700 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                              QR Scanned Service
+                            </span>
+                          )}
                           <div className="flex items-start justify-between gap-2">
                             <div>
                               <p className="font-semibold text-slate-900 text-sm">{svc.name}</p>
@@ -562,6 +595,7 @@ export function DiscoverFacilitiesPage() {
           )}
         </section>
       </div>
+      <QrScannerModal open={scannerOpen} onClose={() => setScannerOpen(false)} />
     </div>
   );
 
@@ -604,6 +638,7 @@ export function DiscoverFacilitiesPage() {
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">{content}</main>
+      <QrScannerModal open={scannerOpen} onClose={() => setScannerOpen(false)} />
     </div>
   );
 }

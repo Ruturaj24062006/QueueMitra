@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, Clock, MapPin, Search, Ticket } from 'lucide-react';
+import { Bell, Clock, MapPin, QrCode, Search, Ticket } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useDemo } from '../../context/DemoContext';
 import { PortalLayout } from '../../layouts/PortalLayout';
+import { QrScannerModal } from '../../components/qr/QrScannerModal';
 import {
   EmptyState,
   ErrorState,
@@ -32,6 +33,7 @@ export function CitizenDashboardPage() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -108,13 +110,23 @@ export function CitizenDashboardPage() {
             </div>
           </div>
 
-          <Link
-            to={`/facilities${city.trim() ? `?city=${encodeURIComponent(city.trim())}` : ''}`}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 transition"
-          >
-            <Search className="h-4 w-4" />
-            Find a Service
-          </Link>
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={() => setScannerOpen(true)}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-teal-700 bg-white px-4 py-2.5 text-sm font-semibold text-teal-700 hover:bg-teal-50 transition"
+            >
+              <QrCode className="h-4 w-4" />
+              Scan Facility QR
+            </button>
+            <Link
+              to={`/facilities${city.trim() ? `?city=${encodeURIComponent(city.trim())}` : ''}`}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 transition"
+            >
+              <Search className="h-4 w-4" />
+              Find a Service
+            </Link>
+          </div>
         </div>
 
         {error && <ErrorState message={error} onRetry={() => void loadDashboard()} />}
@@ -279,6 +291,7 @@ export function CitizenDashboardPage() {
           </>
         )}
       </div>
+      <QrScannerModal open={scannerOpen} onClose={() => setScannerOpen(false)} />
     </PortalLayout>
   );
 }

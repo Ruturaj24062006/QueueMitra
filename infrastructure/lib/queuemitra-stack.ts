@@ -6,6 +6,7 @@ import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as events from 'aws-cdk-lib/aws-events';
+import * as targets from 'aws-cdk-lib/aws-events-targets';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
@@ -13,6 +14,8 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 import * as rds from 'aws-cdk-lib/aws-rds';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as sns from 'aws-cdk-lib/aws-sns';
+import * as sfn from 'aws-cdk-lib/aws-stepfunctions';
+import * as tasks from 'aws-cdk-lib/aws-stepfunctions-tasks';
 import { Construct } from 'constructs';
 
 export interface QueueMitraStackProps extends cdk.StackProps {
@@ -43,6 +46,9 @@ export class QueueMitraStack extends cdk.Stack {
   public readonly citizenFunction: lambda.Function;
   public readonly weatherFunction: lambda.Function;
   public readonly cognitoAdminFunction: lambda.Function;
+  public readonly noShowFunction: lambda.Function;
+  public readonly jobsFunction: lambda.Function;
+  public readonly noShowGraceStateMachine: sfn.StateMachine;
   public readonly eventBus: events.EventBus;
   public readonly notificationsTopic: sns.Topic;
 
@@ -413,6 +419,8 @@ export class QueueMitraStack extends cdk.Stack {
 
     this.publicFunction = createApiLambda('Public', 'public', 'src/handlers/public.ts');
     this.citizenFunction = createApiLambda('Citizen', 'citizen', 'src/handlers/citizen.ts');
+    this.noShowFunction = createApiLambda('NoShow', 'noshow', 'src/handlers/noshow.ts');
+    this.jobsFunction = createApiLambda('Jobs', 'jobs', 'src/handlers/jobs.ts');
 
     const accountIntegration = new HttpLambdaIntegration(
       'AccountIntegration',
@@ -632,6 +640,18 @@ export class QueueMitraStack extends cdk.Stack {
       authorizer: jwtAuthorizer,
     });
     this.httpApi.addRoutes({
+      path: '/api/officer/queues/{queueId}/delay',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: '/api/officer/queues/{queueId}/walk-in',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: officerIntegration,
+      authorizer: jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
       path: '/api/officer/queues/{queueId}/tokens',
       methods: [apigwv2.HttpMethod.GET],
       integration: officerIntegration,
@@ -753,6 +773,12 @@ export class QueueMitraStack extends cdk.Stack {
       integration: citizenIntegration,
       authorizer: jwtAuthorizer,
     });
+    this.httpApi.addRoutes({
+      path: '/api/citizen/tokens/{tokenId}/rejoin',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: citizenIntegration,
+      authorizer: jwtAuthorizer,
+    });
 
     // Protected Admin Facility Approval Routes
     this.httpApi.addRoutes({
@@ -862,9 +888,28 @@ export class QueueMitraStack extends cdk.Stack {
       };
     }
 
-    // 7. EventBridge & SNS Foundations (no active scheduled jobs or messages yet)
+    // 7. EventBridge, Step Functions & SNS Foundations
     this.eventBus = new events.EventBus(this, 'QueueMitraEventBus', {
       eventBusName: `queuemitra-${envName}-events`,
+    });
+
+    new events.Rule(this, 'QueueMitraScheduledJobsRule', {
+      ruleName: `queuemitra-${envName}-scheduled-jobs`,
+      schedule: events.Schedule.rate(cdk.Duration.minutes(5)),
+      targets: [new targets.LambdaFunction(this.jobsFunction)],
+    });
+
+    const waitGracePeriod = new sfn.Wait(this, 'WaitGracePeriod', {
+      time: sfn.WaitTime.secondsPath('$.waitSeconds'),
+    });
+    const invokeNoShowTask = new tasks.LambdaInvoke(this, 'InvokeNoShowGraceHandler', {
+      lambdaFunction: this.noShowFunction,
+      payloadResponseOnly: true,
+    });
+    this.noShowGraceStateMachine = new sfn.StateMachine(this, 'NoShowGraceStateMachine', {
+      stateMachineName: `queuemitra-${envName}-noshow-grace`,
+      definitionBody: sfn.DefinitionBody.fromChainable(waitGracePeriod.next(invokeNoShowTask)),
+      timeout: cdk.Duration.hours(2),
     });
 
     this.notificationsTopic = new sns.Topic(this, 'QueueMitraNotificationsTopic', {

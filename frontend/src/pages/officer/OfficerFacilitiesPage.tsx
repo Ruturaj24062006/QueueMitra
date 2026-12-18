@@ -9,6 +9,7 @@ import {
   LoadingSkeleton,
   StatusBadge,
 } from '../../components/ui/SharedUI';
+import { FacilityQrCard } from '../../components/qr/FacilityQrCard';
 import { facilityService } from '../../services/facilityService';
 import type {
   DayOfWeek,
@@ -568,6 +569,31 @@ export function OfficerFacilitiesPage() {
               </form>
             </section>
           </div>
+        )}
+
+        {selectedFacility && selectedFacility.approvalStatus === 'APPROVED' && (
+          <section className="space-y-4">
+            <h2 className="text-lg font-bold text-slate-900">
+              Facility &amp; Service QR Codes (For Citizen Scanning)
+            </h2>
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              <FacilityQrCard
+                facilityId={selectedFacility.id}
+                facilityName={selectedFacility.name}
+              />
+              {services
+                .filter((s) => s.isActive)
+                .map((svc) => (
+                  <FacilityQrCard
+                    key={svc.id}
+                    facilityId={selectedFacility.id}
+                    facilityName={selectedFacility.name}
+                    serviceId={svc.id}
+                    serviceName={svc.name}
+                  />
+                ))}
+            </div>
+          </section>
         )}
       </div>
     </PortalLayout>

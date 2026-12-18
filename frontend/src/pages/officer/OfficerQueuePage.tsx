@@ -26,6 +26,7 @@ import {
   StatCard,
   WeatherAdvisoryBanner,
 } from '../../components/ui/SharedUI';
+import { FacilityQrCard } from '../../components/qr/FacilityQrCard';
 import { facilityService } from '../../services/facilityService';
 import { queueService } from '../../services/queueService';
 import type { ArrivalRecommendation, TokenEta } from '../../services/citizenService';
@@ -246,6 +247,27 @@ export function OfficerQueuePage() {
   const queue = dashboard?.queue ?? null;
   const summary = dashboard?.summary ?? null;
   const waitingTokens = tokens.filter((t) => t.status === 'BOOKED' || t.status === 'ARRIVED');
+  const selectedFacility = facilities.find((f) => f.id === selectedFacilityId);
+  const selectedService = services.find((s) => s.id === selectedServiceId);
+  const avgServiceMins =
+    queueEta?.averageServiceMinutes ?? selectedService?.averageServiceMinutes ?? 10;
+  const remainingCount =
+    (summary?.waitingTokens ?? 0) + (summary?.currentlyServingToken ? 1 : 0);
+  const estimatedRemainingMins = remainingCount * avgServiceMins;
+  const projectedFinishTime = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  }).format(new Date(Date.now() + estimatedRemainingMins * 60_000));
+  const servingElapsedMins = summary?.currentlyServingToken?.servingAt
+    ? Math.max(
+        0,
+        Math.round(
+          (Date.now() - new Date(summary.currentlyServingToken.servingAt).getTime()) / 60_000
+        )
+      )
+    : 0;
 
   const chartData = summary
     ? [
@@ -618,20 +640,66 @@ export function OfficerQueuePage() {
               </section>
             </div>
 
-            {/* Queue Analytics Chart */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
-              <h2 className="text-base font-bold text-slate-900">Today&apos;s Queue Analytics</h2>
-              <div className="h-52 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartData}>
-                    <XAxis dataKey="name" stroke="#475569" fontSize={12} />
-                    <YAxis allowDecimals={false} stroke="#475569" fontSize={12} />
-                    <Tooltip />
-                    <Bar dataKey="count" fill="#0f766e" radius={[6, 6, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </section>
+            {/* Queue Analytics & Auto-Calculated Schedule */}
+            <div className="grid gap-6 lg:grid-cols-3">
+              <section className="lg:col-span-2 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-bold text-slate-900">
+                    Auto-Calculated Service Schedule ({avgServiceMins} min/token)
+                  </h2>
+                  <span className="text-xs font-semibold text-teal-700">
+                    Est. Finish: {projectedFinishTime} ({estimatedRemainingMins}m remaining)
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs">
+                  <div className="rounded-xl bg-[#f8faf9] p-3">
+                    <p className="text-slate-500">Total Booked</p>
+                    <p className="mt-1 text-lg font-bold text-slate-900">
+                      {summary?.totalTokens ?? 0}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-emerald-50 p-3">
+                    <p className="text-emerald-700">Completed</p>
+                    <p className="mt-1 text-lg font-bold text-emerald-800">
+                      {summary?.completedTokens ?? 0}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-amber-50 p-3">
+                    <p className="text-amber-800">Remaining</p>
+                    <p className="mt-1 text-lg font-bold text-amber-900">{remainingCount}</p>
+                  </div>
+                  <div className="rounded-xl bg-teal-50 p-3">
+                    <p className="text-teal-700">Serving Elapsed</p>
+                    <p className="mt-1 text-lg font-bold text-teal-800">
+                      {summary?.currentlyServingToken
+                        ? `${servingElapsedMins}m / ${avgServiceMins}m`
+                        : 'Idle'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="h-48 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartData}>
+                      <XAxis dataKey="name" stroke="#475569" fontSize={12} />
+                      <YAxis allowDecimals={false} stroke="#475569" fontSize={12} />
+                      <Tooltip />
+                      <Bar dataKey="count" fill="#0f766e" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </section>
+
+              {selectedFacility && selectedService && (
+                <FacilityQrCard
+                  facilityId={selectedFacility.id}
+                  facilityName={selectedFacility.name}
+                  serviceId={selectedService.id}
+                  serviceName={selectedService.name}
+                />
+              )}
+            </div>
           </>
         )}
       </div>

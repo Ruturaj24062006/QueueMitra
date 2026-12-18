@@ -15,6 +15,7 @@ import { isValidCoordinates } from '../weather/weatherService.js';
 interface QueueContextRow {
   queue_id: string;
   queue_status: QueueStatus;
+  delay_minutes: number;
   average_service_minutes: number;
   created_by: string;
   is_assigned: boolean;
@@ -23,6 +24,7 @@ interface QueueContextRow {
 interface EtaTokenRow {
   id: string;
   token_number: number;
+  queue_position: string | number | null;
   status: TokenStatus;
   serving_at: Date | string | null;
   completed_at: Date | string | null;
@@ -33,8 +35,10 @@ interface CitizenTokenLookupRow {
   queue_id: string;
   citizen_user_id: string;
   token_number: number;
+  queue_position: string | number | null;
   status: TokenStatus;
   queue_status: QueueStatus;
+  delay_minutes: number;
   average_service_minutes: number;
 }
 
@@ -47,6 +51,10 @@ function mapEtaTokens(rows: readonly EtaTokenRow[]): EtaTokenInput[] {
   return rows.map((r) => ({
     id: r.id,
     tokenNumber: r.token_number,
+    queuePosition:
+      r.queue_position !== null && r.queue_position !== undefined
+        ? Number(r.queue_position)
+        : r.token_number,
     status: r.status,
     servingAt: toIso(r.serving_at),
     completedAt: toIso(r.completed_at),
@@ -65,8 +73,10 @@ export async function getCitizenTokenEta(
       t.queue_id,
       t.citizen_user_id,
       t.token_number,
+      t.queue_position,
       t.status,
       q.status AS queue_status,
+      COALESCE(q.delay_minutes, 0) AS delay_minutes,
       s.average_service_minutes
     FROM tokens t
     JOIN queues q ON q.id = t.queue_id
@@ -88,10 +98,10 @@ export async function getCitizenTokenEta(
 
   const queueTokensRes = await query<EtaTokenRow>(
     `
-    SELECT id, token_number, status, serving_at, completed_at
+    SELECT id, token_number, queue_position, status, serving_at, completed_at
     FROM tokens
     WHERE queue_id = $1
-    ORDER BY token_number ASC
+    ORDER BY COALESCE(queue_position, token_number) ASC, token_number ASC
     `,
     [target.queue_id]
   );
@@ -101,9 +111,14 @@ export async function getCitizenTokenEta(
     queueStatus: target.queue_status,
     tokens: mapEtaTokens(queueTokensRes.rows),
     fallbackServiceMinutes: target.average_service_minutes,
+    delayMinutes: target.delay_minutes ?? 0,
     targetToken: {
       id: target.id,
       tokenNumber: target.token_number,
+      queuePosition:
+        target.queue_position !== null && target.queue_position !== undefined
+          ? Number(target.queue_position)
+          : target.token_number,
       status: target.status,
     },
     now,
@@ -120,6 +135,7 @@ export async function getOfficerQueueEta(
     SELECT
       q.id AS queue_id,
       q.status AS queue_status,
+      COALESCE(q.delay_minutes, 0) AS delay_minutes,
       s.average_service_minutes,
       f.created_by,
       EXISTS (
@@ -148,10 +164,10 @@ export async function getOfficerQueueEta(
 
   const queueTokensRes = await query<EtaTokenRow>(
     `
-    SELECT id, token_number, status, serving_at, completed_at
+    SELECT id, token_number, queue_position, status, serving_at, completed_at
     FROM tokens
     WHERE queue_id = $1
-    ORDER BY token_number ASC
+    ORDER BY COALESCE(queue_position, token_number) ASC, token_number ASC
     `,
     [queueId]
   );
@@ -161,6 +177,7 @@ export async function getOfficerQueueEta(
     queueStatus: q.queue_status,
     tokens: mapEtaTokens(queueTokensRes.rows),
     fallbackServiceMinutes: q.average_service_minutes,
+    delayMinutes: q.delay_minutes ?? 0,
     now,
   });
 }
@@ -186,8 +203,10 @@ export async function getCitizenArrivalRecommendation(
       t.queue_id,
       t.citizen_user_id,
       t.token_number,
+      t.queue_position,
       t.status,
       q.status AS queue_status,
+      COALESCE(q.delay_minutes, 0) AS delay_minutes,
       s.average_service_minutes,
       f.latitude,
       f.longitude
@@ -264,6 +283,7 @@ export async function getOfficerArrivalOverview(
     SELECT
       q.id AS queue_id,
       q.status AS queue_status,
+      COALESCE(q.delay_minutes, 0) AS delay_minutes,
       s.average_service_minutes,
       f.created_by,
       f.latitude,

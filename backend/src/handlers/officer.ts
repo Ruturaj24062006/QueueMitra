@@ -2,6 +2,7 @@ import type {
   APIGatewayProxyEventV2WithJWTAuthorizer,
   APIGatewayProxyStructuredResultV2,
 } from 'aws-lambda';
+import { z } from 'zod';
 import {
   requireActiveUser,
   type AuthorizedUserContext,
@@ -23,6 +24,7 @@ import {
   callNextToken,
   closeQueue,
   completeTokenService,
+  createWalkInToken,
   getTodayQueueDashboard,
   listQueueTokens,
   markTokenArrived,
@@ -30,6 +32,7 @@ import {
   openTodayQueue,
   pauseQueue,
   resumeQueue,
+  setQueueDelay,
   startTokenService,
 } from '../repositories/queueRepo.js';
 import {
@@ -71,6 +74,8 @@ export interface OfficerHandlerDeps {
   startTokenService?: typeof startTokenService;
   completeTokenService?: typeof completeTokenService;
   markTokenNoShow?: typeof markTokenNoShow;
+  setQueueDelay?: typeof setQueueDelay;
+  createWalkInToken?: typeof createWalkInToken;
   getOfficerQueueEta?: typeof getOfficerQueueEta;
   getOfficerArrivalOverview?: typeof getOfficerArrivalOverview;
 }
@@ -416,6 +421,58 @@ export async function noShowTokenHandler(
   }
 }
 
+const queueDelaySchema = z
+  .object({
+    delayMinutes: z.number().int().min(0).max(240),
+  })
+  .strict();
+
+const walkInSchema = z
+  .object({
+    citizenName: z.string().trim().min(2).max(150).optional(),
+    phone: z
+      .string()
+      .trim()
+      .regex(/^\+?[0-9]{10,15}$/, 'Phone must be 10–15 digits')
+      .optional(),
+  })
+  .strict()
+  .optional();
+
+export async function delayQueueHandler(
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  deps: OfficerHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const { dbUser } = await resolveOfficerContext(event, deps);
+    const queueId = parseWithSchema(uuidSchema, event.pathParameters?.queueId);
+    const { delayMinutes } = parseWithSchema(queueDelaySchema, parseJsonBody(event.body));
+    const fn = deps.setQueueDelay ?? setQueueDelay;
+    const queue = await fn(queueId, dbUser.id, delayMinutes);
+    return ok(queue, 'Queue delay updated');
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
+export async function walkInTokenHandler(
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  deps: OfficerHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const { dbUser } = await resolveOfficerContext(event, deps);
+    const queueId = parseWithSchema(uuidSchema, event.pathParameters?.queueId);
+    const parsedBody =
+      event.body && event.body.trim().length > 0 ? parseJsonBody(event.body) : undefined;
+    const input = parseWithSchema(walkInSchema, parsedBody) ?? {};
+    const fn = deps.createWalkInToken ?? createWalkInToken;
+    const token = await fn(queueId, dbUser.id, input);
+    return created(token, 'Walk-in token issued successfully');
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
 export async function getOfficerQueueEtaHandler(
   event: APIGatewayProxyEventV2WithJWTAuthorizer,
   deps: OfficerHandlerDeps = {}
@@ -491,6 +548,12 @@ export async function handler(
   }
   if (method === 'POST' && /\/queues\/[^/]+\/close$/.test(path)) {
     return closeQueueHandler(event, deps);
+  }
+  if (method === 'POST' && /\/queues\/[^/]+\/delay$/.test(path)) {
+    return delayQueueHandler(event, deps);
+  }
+  if (method === 'POST' && /\/queues\/[^/]+\/walk-in$/.test(path)) {
+    return walkInTokenHandler(event, deps);
   }
   if (method === 'POST' && /\/queues\/[^/]+\/call-next$/.test(path)) {
     return callNextTokenHandler(event, deps);

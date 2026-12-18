@@ -113,7 +113,7 @@ function mapCitizenToken(row: TokenRow): CitizenTokenRecord {
 async function writeTokenAuditLog(
   client: SimpleQueryable,
   actorUserId: string,
-  action: 'TOKEN_BOOKED' | 'TOKEN_CANCELLED',
+  action: 'TOKEN_BOOKED' | 'TOKEN_CANCELLED' | 'TOKEN_REJOINED',
   tokenId: string,
   metadata: Record<string, unknown>
 ): Promise<void> {
@@ -351,6 +351,147 @@ export async function cancelCitizenToken(
       title: `Token #${token.token_number} Cancelled`,
       message: `Token #${token.token_number} was cancelled by the citizen.`,
       notificationType: 'TOKEN_CANCELLED_BY_CITIZEN',
+    });
+
+    return mapCitizenToken(updated.rows[0]);
+  });
+}
+
+export async function rejoinNoShowToken(
+  tokenId: string,
+  citizenUserId: string,
+  txRunner = withTransaction
+): Promise<CitizenTokenRecord> {
+  return txRunner(async (client) => {
+    const existing = await client.query<TokenRow & { rejoin_count?: number }>(
+      `SELECT * FROM tokens WHERE id = $1 FOR UPDATE`,
+      [tokenId]
+    );
+
+    if (existing.rows.length === 0) {
+      throw new NotFoundError('Token not found');
+    }
+
+    const token = existing.rows[0];
+    if (token.citizen_user_id !== citizenUserId) {
+      throw new ForbiddenError('You are not authorized to rejoin this token');
+    }
+
+    if (token.status !== 'NO_SHOW') {
+      throw new ConflictError(`Only NO_SHOW tokens can rejoin (current status: ${token.status})`);
+    }
+
+    if ((token.rejoin_count ?? 0) >= 1) {
+      throw new ConflictError('This token has already rejoined the queue once');
+    }
+
+    const queueRes = await client.query<{
+      id: string;
+      status: QueueStatus;
+      current_token_number: number;
+      daily_capacity: number;
+    }>(
+      `
+      SELECT q.id, q.status, q.current_token_number, s.daily_capacity
+      FROM queues q
+      JOIN services s ON s.id = q.service_id
+      WHERE q.id = $1
+      FOR UPDATE
+      `,
+      [token.queue_id]
+    );
+
+    if (queueRes.rows.length === 0) {
+      throw new NotFoundError('Queue not found');
+    }
+
+    const queue = queueRes.rows[0];
+    if (queue.status !== 'OPEN') {
+      throw new ConflictError(`Cannot rejoin while queue is ${queue.status}`);
+    }
+
+    // Prevent duplicate active token in the same queue
+    const dupRes = await client.query<{ id: string }>(
+      `
+      SELECT id FROM tokens
+      WHERE queue_id = $1
+        AND citizen_user_id = $2
+        AND status IN ('BOOKED', 'ARRIVED', 'SERVING')
+      LIMIT 1
+      `,
+      [token.queue_id, citizenUserId]
+    );
+    if (dupRes.rows.length > 0) {
+      throw new ConflictError('You already have an active token in this queue');
+    }
+
+    const countRes = await client.query<{ active_count: string }>(
+      `
+      SELECT COUNT(*)::text AS active_count
+      FROM tokens
+      WHERE queue_id = $1 AND status IN ('BOOKED', 'ARRIVED', 'SERVING', 'COMPLETED')
+      `,
+      [token.queue_id]
+    );
+    const activeCount = Number(countRes.rows[0]?.active_count ?? 0);
+    if (activeCount >= queue.daily_capacity) {
+      throw new ConflictError('Daily queue capacity has been reached');
+    }
+
+    // Place behind the next 2 waiting people where possible
+    const waitingRes = await client.query<{ pos: string | number }>(
+      `
+      SELECT COALESCE(queue_position, token_number) AS pos
+      FROM tokens
+      WHERE queue_id = $1 AND status IN ('BOOKED', 'ARRIVED')
+      ORDER BY COALESCE(queue_position, token_number) ASC, token_number ASC
+      FOR UPDATE
+      `,
+      [token.queue_id]
+    );
+
+    const positions = waitingRes.rows.map((r) => Number(r.pos));
+    let newPosition: number;
+    if (positions.length > 2) {
+      newPosition = Number(((positions[1] + positions[2]) / 2).toFixed(4));
+    } else if (positions.length === 2) {
+      newPosition = positions[1] + 1;
+    } else if (positions.length === 1) {
+      newPosition = positions[0] + 1;
+    } else {
+      newPosition = Math.max(queue.current_token_number + 1, token.token_number);
+    }
+
+    const updated = await client.query<TokenRow>(
+      `
+      UPDATE tokens
+      SET status = 'BOOKED',
+          queue_position = $2,
+          rejoin_count = rejoin_count + 1,
+          rejoined_at = NOW(),
+          arrived_at = NULL,
+          serving_at = NULL,
+          grace_expires_at = NULL,
+          updated_at = NOW()
+      WHERE id = $1
+      RETURNING *
+      `,
+      [tokenId, newPosition]
+    );
+
+    await writeTokenAuditLog(client, citizenUserId, 'TOKEN_REJOINED', tokenId, {
+      queueId: token.queue_id,
+      tokenNumber: token.token_number,
+      newPosition,
+      waitingCount: positions.length,
+    });
+
+    const placedBehind = Math.min(2, positions.length);
+    await createInAppNotification(client, {
+      userId: citizenUserId,
+      title: `Token #${token.token_number} Rejoined Queue`,
+      message: `Your no-show token #${token.token_number} rejoined behind ${placedBehind} waiting ${placedBehind === 1 ? 'person' : 'people'}.`,
+      notificationType: 'TOKEN_REJOINED',
     });
 
     return mapCitizenToken(updated.rows[0]);

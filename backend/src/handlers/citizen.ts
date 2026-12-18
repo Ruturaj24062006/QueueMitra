@@ -12,6 +12,7 @@ import {
   cancelCitizenToken,
   getCitizenTokenById,
   listCitizenTokens,
+  rejoinNoShowToken,
 } from '../repositories/tokenRepo.js';
 import {
   getCitizenArrivalRecommendation,
@@ -30,6 +31,7 @@ export interface CitizenHandlerDeps {
   listCitizenTokens?: typeof listCitizenTokens;
   getCitizenTokenById?: typeof getCitizenTokenById;
   cancelCitizenToken?: typeof cancelCitizenToken;
+  rejoinNoShowToken?: typeof rejoinNoShowToken;
   getCitizenTokenEta?: typeof getCitizenTokenEta;
   getCitizenArrivalRecommendation?: typeof getCitizenArrivalRecommendation;
 }
@@ -130,6 +132,21 @@ export async function cancelCitizenTokenHandler(
   }
 }
 
+export async function rejoinCitizenTokenHandler(
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  deps: CitizenHandlerDeps = {}
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const { dbUser } = await resolveCitizenContext(event, deps);
+    const tokenId = parseWithSchema(uuidSchema, event.pathParameters?.tokenId);
+    const rejoinFn = deps.rejoinNoShowToken ?? rejoinNoShowToken;
+    const token = await rejoinFn(tokenId, dbUser.id);
+    return ok(token, 'Token rejoined queue successfully');
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
 export async function getCitizenTokenEtaHandler(
   event: APIGatewayProxyEventV2WithJWTAuthorizer,
   deps: CitizenHandlerDeps = {}
@@ -175,6 +192,9 @@ export async function handler(
   }
   if (method === 'POST' && /\/tokens\/[^/]+\/cancel$/.test(path)) {
     return cancelCitizenTokenHandler(event, deps);
+  }
+  if (method === 'POST' && /\/tokens\/[^/]+\/rejoin$/.test(path)) {
+    return rejoinCitizenTokenHandler(event, deps);
   }
   if (method === 'GET' && /\/tokens\/[^/]+\/eta$/.test(path)) {
     return getCitizenTokenEtaHandler(event, deps);

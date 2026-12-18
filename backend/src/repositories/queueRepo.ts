@@ -15,6 +15,7 @@ export interface QueueRecord {
   status: QueueStatus;
   currentTokenNumber: number;
   nextTokenNumber: number;
+  delayMinutes?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -24,9 +25,12 @@ export interface TokenRecord {
   queueId: string;
   facilityId: string;
   serviceId: string;
-  citizenUserId: string;
+  citizenUserId: string | null;
   citizenName?: string;
+  isWalkIn?: boolean;
+  walkInPhone?: string | null;
   tokenNumber: number;
+  queuePosition?: number;
   status: TokenStatus;
   bookedAt: string;
   estimatedStartAt: string | null;
@@ -67,6 +71,7 @@ interface QueueRow {
   status: QueueStatus;
   current_token_number: number;
   next_token_number: number;
+  delay_minutes?: number;
   created_at: Date | string;
   updated_at: Date | string;
 }
@@ -76,7 +81,7 @@ interface TokenRow {
   queue_id: string;
   facility_id: string;
   service_id: string;
-  citizen_user_id: string;
+  citizen_user_id: string | null;
   citizen_name?: string;
   token_number: number;
   status: TokenStatus;
@@ -114,20 +119,34 @@ function mapQueueRow(row: QueueRow): QueueRecord {
     status: row.status,
     currentTokenNumber: row.current_token_number,
     nextTokenNumber: row.next_token_number,
+    ...(row.delay_minutes !== undefined ? { delayMinutes: row.delay_minutes } : {}),
     createdAt: toIso(row.created_at) ?? '',
     updatedAt: toIso(row.updated_at) ?? '',
   };
 }
 
-function mapTokenRow(row: TokenRow): TokenRecord {
+function mapTokenRow(
+  row: TokenRow & {
+    queue_position?: string | number | null;
+    is_walk_in?: boolean;
+    walk_in_name?: string | null;
+    walk_in_phone?: string | null;
+  }
+): TokenRecord {
+  const displayName = row.citizen_name ?? row.walk_in_name ?? undefined;
   return {
     id: row.id,
     queueId: row.queue_id,
     facilityId: row.facility_id,
     serviceId: row.service_id,
     citizenUserId: row.citizen_user_id,
-    ...(row.citizen_name ? { citizenName: row.citizen_name } : {}),
+    ...(displayName ? { citizenName: displayName } : {}),
+    ...(row.is_walk_in ? { isWalkIn: true } : {}),
+    ...(row.walk_in_phone ? { walkInPhone: row.walk_in_phone } : {}),
     tokenNumber: row.token_number,
+    ...(row.queue_position !== undefined && row.queue_position !== null
+      ? { queuePosition: Number(row.queue_position) }
+      : {}),
     status: row.status,
     bookedAt: toIso(row.booked_at) ?? '',
     estimatedStartAt: toIso(row.estimated_start_at),
@@ -311,7 +330,7 @@ export async function getTodayQueueDashboard(
     FROM tokens t
     LEFT JOIN users u ON u.id = t.citizen_user_id
     WHERE t.queue_id = $1
-    ORDER BY t.token_number ASC
+    ORDER BY COALESCE(t.queue_position, t.token_number) ASC, t.token_number ASC
     `,
     [queue.id]
   );
@@ -428,7 +447,7 @@ export async function listQueueTokens(
     FROM tokens t
     LEFT JOIN users u ON u.id = t.citizen_user_id
     WHERE t.queue_id = $1
-    ORDER BY t.token_number ASC
+    ORDER BY COALESCE(t.queue_position, t.token_number) ASC, t.token_number ASC
     `,
     [queueId]
   );
@@ -459,7 +478,7 @@ export async function callNextToken(
       `
       SELECT * FROM tokens
       WHERE queue_id = $1 AND status IN ('ARRIVED', 'BOOKED')
-      ORDER BY token_number ASC
+      ORDER BY COALESCE(queue_position, token_number) ASC, token_number ASC
       LIMIT 1
       FOR UPDATE
       `,
@@ -494,12 +513,14 @@ export async function callNextToken(
       tokenNumber: nextToken.token_number,
     });
 
-    await createInAppNotification(client, {
-      userId: nextToken.citizen_user_id,
-      title: `Token #${nextToken.token_number} Called`,
-      message: `Please proceed to the counter—token #${nextToken.token_number} is now being served.`,
-      notificationType: 'TOKEN_CALLED',
-    });
+    if (nextToken.citizen_user_id) {
+      await createInAppNotification(client, {
+        userId: nextToken.citizen_user_id,
+        title: `Token #${nextToken.token_number} Called`,
+        message: `Please proceed to the counter—token #${nextToken.token_number} is now being served.`,
+        notificationType: 'TOKEN_CALLED',
+      });
+    }
 
     return { calledToken: mapTokenRow(updatedTokenRes.rows[0]) };
   });
@@ -542,12 +563,14 @@ export async function markTokenArrived(
       tokenNumber: token.token_number,
     });
 
-    await createInAppNotification(client, {
-      userId: token.citizen_user_id,
-      title: `Arrival Confirmed (#${token.token_number})`,
-      message: `Your arrival for token #${token.token_number} has been recorded.`,
-      notificationType: 'TOKEN_ARRIVED',
-    });
+    if (token.citizen_user_id) {
+      await createInAppNotification(client, {
+        userId: token.citizen_user_id,
+        title: `Arrival Confirmed (#${token.token_number})`,
+        message: `Your arrival for token #${token.token_number} has been recorded.`,
+        notificationType: 'TOKEN_ARRIVED',
+      });
+    }
 
     return mapTokenRow(updated.rows[0]);
   });
@@ -609,12 +632,14 @@ export async function startTokenService(
       tokenNumber: token.token_number,
     });
 
-    await createInAppNotification(client, {
-      userId: token.citizen_user_id,
-      title: `Service Started (#${token.token_number})`,
-      message: `Service has started for your token #${token.token_number}.`,
-      notificationType: 'SERVICE_STARTED',
-    });
+    if (token.citizen_user_id) {
+      await createInAppNotification(client, {
+        userId: token.citizen_user_id,
+        title: `Service Started (#${token.token_number})`,
+        message: `Service has started for your token #${token.token_number}.`,
+        notificationType: 'SERVICE_STARTED',
+      });
+    }
 
     return mapTokenRow(updated.rows[0]);
   });
@@ -657,12 +682,14 @@ export async function completeTokenService(
       tokenNumber: token.token_number,
     });
 
-    await createInAppNotification(client, {
-      userId: token.citizen_user_id,
-      title: `Service Completed (#${token.token_number})`,
-      message: `Your service for token #${token.token_number} is complete.`,
-      notificationType: 'SERVICE_COMPLETED',
-    });
+    if (token.citizen_user_id) {
+      await createInAppNotification(client, {
+        userId: token.citizen_user_id,
+        title: `Service Completed (#${token.token_number})`,
+        message: `Your service for token #${token.token_number} is complete.`,
+        notificationType: 'SERVICE_COMPLETED',
+      });
+    }
 
     return mapTokenRow(updated.rows[0]);
   });
@@ -709,13 +736,141 @@ export async function markTokenNoShow(
       tokenNumber: token.token_number,
     });
 
-    await createInAppNotification(client, {
-      userId: token.citizen_user_id,
-      title: `Token #${token.token_number} Marked No-Show`,
-      message: `Token #${token.token_number} was marked as no-show by the officer.`,
-      notificationType: 'TOKEN_NO_SHOW',
-    });
+    if (token.citizen_user_id) {
+      await createInAppNotification(client, {
+        userId: token.citizen_user_id,
+        title: `Token #${token.token_number} Marked No-Show`,
+        message: `Token #${token.token_number} was marked as no-show by the officer.`,
+        notificationType: 'TOKEN_NO_SHOW',
+      });
+    }
 
     return mapTokenRow(updated.rows[0]);
+  });
+}
+
+export async function setQueueDelay(
+  queueId: string,
+  officerUserId: string,
+  delayMinutes: number,
+  txRunner = withTransaction
+): Promise<QueueRecord> {
+  return txRunner(async (client) => {
+    const queue = await assertAuthorizedQueue(client, queueId, officerUserId, true);
+    if (queue.status === 'CLOSED') {
+      throw new ConflictError('Cannot add delay to a closed queue');
+    }
+
+    const updated = await client.query<QueueRow>(
+      `
+      UPDATE queues
+      SET delay_minutes = $2, updated_at = NOW()
+      WHERE id = $1
+      RETURNING *
+      `,
+      [queueId, delayMinutes]
+    );
+
+    await writeQueueAuditLog(client, officerUserId, 'QUEUE_DELAY_UPDATED', 'QUEUE', queueId, {
+      delayMinutes,
+    });
+
+    await notifyActiveQueueCitizens(client, queueId, {
+      title: delayMinutes > 0 ? `Queue Delayed (+${delayMinutes} min)` : 'Queue Delay Cleared',
+      message:
+        delayMinutes > 0
+          ? `The officer added a ${delayMinutes}-minute delay to today's queue. Check your updated ETA.`
+          : `The temporary delay on today's queue has been cleared.`,
+      notificationType: 'QUEUE_DELAYED',
+    });
+
+    return mapQueueRow(updated.rows[0]);
+  });
+}
+
+export async function createWalkInToken(
+  queueId: string,
+  officerUserId: string,
+  input: { citizenName?: string; phone?: string },
+  txRunner = withTransaction
+): Promise<TokenRecord> {
+  return txRunner(async (client) => {
+    const queue = await assertAuthorizedQueue(client, queueId, officerUserId, true);
+    if (queue.status !== 'OPEN') {
+      throw new ConflictError(`Queue is currently ${queue.status} and not accepting walk-in tokens`);
+    }
+
+    const svcRes = await client.query<{
+      facility_id: string;
+      service_id: string;
+      daily_capacity: number;
+      service_active: boolean;
+      approval_status: string;
+    }>(
+      `
+      SELECT
+        s.facility_id,
+        s.id AS service_id,
+        s.daily_capacity,
+        s.is_active AS service_active,
+        f.approval_status
+      FROM services s
+      JOIN facilities f ON f.id = s.facility_id
+      WHERE s.id = $1
+      LIMIT 1
+      `,
+      [queue.service_id]
+    );
+
+    if (svcRes.rows.length === 0) {
+      throw new NotFoundError('Service not found');
+    }
+    const svc = svcRes.rows[0];
+    if (svc.approval_status !== 'APPROVED' || !svc.service_active) {
+      throw new ConflictError('Service or facility is not active for walk-in tokens');
+    }
+
+    const countRes = await client.query<{ active_count: string }>(
+      `
+      SELECT COUNT(*)::text AS active_count
+      FROM tokens
+      WHERE queue_id = $1 AND status IN ('BOOKED', 'ARRIVED', 'SERVING', 'COMPLETED')
+      `,
+      [queueId]
+    );
+    const activeCount = Number(countRes.rows[0]?.active_count ?? 0);
+    if (activeCount >= svc.daily_capacity) {
+      throw new ConflictError('Daily queue capacity has been reached');
+    }
+
+    const allocatedNumber = queue.next_token_number;
+    await client.query(
+      `UPDATE queues SET next_token_number = next_token_number + 1, updated_at = NOW() WHERE id = $1`,
+      [queueId]
+    );
+
+    const walkInName = input.citizenName?.trim() || `Walk-in Citizen #${allocatedNumber}`;
+    const walkInPhone = input.phone?.trim() || null;
+
+    const insertRes = await client.query<TokenRow>(
+      `
+      INSERT INTO tokens (
+        queue_id, facility_id, service_id, citizen_user_id,
+        token_number, queue_position, status, is_walk_in, walk_in_name, walk_in_phone
+      )
+      VALUES ($1, $2, $3, NULL, $4, $4, 'BOOKED', TRUE, $5, $6)
+      RETURNING *
+      `,
+      [queueId, svc.facility_id, svc.service_id, allocatedNumber, walkInName, walkInPhone]
+    );
+
+    const created = insertRes.rows[0];
+    await writeQueueAuditLog(client, officerUserId, 'WALK_IN_TOKEN_ISSUED', 'TOKEN', created.id, {
+      queueId,
+      tokenNumber: allocatedNumber,
+      walkInName,
+    });
+
+    return mapTokenRow(created);
   });
 }

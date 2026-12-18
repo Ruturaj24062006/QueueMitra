@@ -57,15 +57,9 @@ export function LandingPage() {
               <>
                 <Link
                   to="/login"
-                  className="inline-flex min-h-[44px] items-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition"
+                  className="inline-flex min-h-[44px] items-center rounded-xl bg-teal-700 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-800 transition"
                 >
-                  Login
-                </Link>
-                <Link
-                  to="/register"
-                  className="hidden sm:inline-flex min-h-[44px] items-center rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 transition"
-                >
-                  Get Started
+                  Sign In
                 </Link>
               </>
             )}

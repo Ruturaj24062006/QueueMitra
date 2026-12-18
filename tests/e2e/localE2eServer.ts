@@ -387,7 +387,7 @@ const ROUTE_PARAM_PATTERNS: Array<{ regex: RegExp; keys: string[] }> = [
     keys: ['queueId', 'tokenId'],
   },
   {
-    regex: /^\/api\/officer\/queues\/([^/]+)\/(?:pause|resume|close|call-next|tokens|eta|arrival-overview)$/,
+    regex: /^\/api\/officer\/queues\/([^/]+)\/(?:pause|resume|close|call-next|tokens|eta|arrival-overview|delay|walk-in)$/,
     keys: ['queueId'],
   },
   {
@@ -398,7 +398,7 @@ const ROUTE_PARAM_PATTERNS: Array<{ regex: RegExp; keys: string[] }> = [
   { regex: /^\/api\/public\/services\/([^/]+)\/queue\/today$/, keys: ['serviceId'] },
   { regex: /^\/api\/citizen\/queues\/([^/]+)\/tokens$/, keys: ['queueId'] },
   {
-    regex: /^\/api\/citizen\/tokens\/([^/]+)\/(?:cancel|eta|arrival-recommendation)$/,
+    regex: /^\/api\/citizen\/tokens\/([^/]+)\/(?:cancel|rejoin|eta|arrival-recommendation)$/,
     keys: ['tokenId'],
   },
   { regex: /^\/api\/citizen\/tokens\/([^/]+)$/, keys: ['tokenId'] },

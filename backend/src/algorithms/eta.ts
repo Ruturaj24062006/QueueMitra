@@ -8,6 +8,7 @@ export const DEFAULT_UNCERTAINTY_RATIO = 0.2;
 export interface EtaTokenInput {
   id: string;
   tokenNumber: number;
+  queuePosition?: number;
   status: TokenStatus;
   servingAt: string | null;
   completedAt: string | null;
@@ -36,6 +37,7 @@ export interface EtaCalculationResult {
   estimatedWaitMinutes: number | null;
   estimatedWaitRangeMinutes: EtaRangeMinutes | null;
   estimatedArrivalRange: EtaArrivalRange | null;
+  delayMinutes?: number;
   isProvisional: boolean;
   reason: string;
   calculatedAt: string;
@@ -46,9 +48,11 @@ export interface CalculateEtaParams {
   queueStatus: QueueStatus;
   tokens: readonly EtaTokenInput[];
   fallbackServiceMinutes: number;
+  delayMinutes?: number;
   targetToken?: {
     id: string;
     tokenNumber: number;
+    queuePosition?: number;
     status: TokenStatus;
   };
   now?: Date;
@@ -147,16 +151,25 @@ export function calculateQueueEta(params: CalculateEtaParams): EtaCalculationRes
   );
 
   const servingToken = params.tokens.find((t) => t.status === 'SERVING') ?? null;
+  const orderOf = (t: { tokenNumber: number; queuePosition?: number }) =>
+    t.queuePosition ?? t.tokenNumber;
+
   const waitingTokens = params.tokens
     .filter((t) => t.status === 'BOOKED' || t.status === 'ARRIVED')
-    .sort((a, b) => a.tokenNumber - b.tokenNumber);
+    .sort((a, b) => orderOf(a) - orderOf(b) || a.tokenNumber - b.tokenNumber);
 
   const target = params.targetToken;
+  const targetOrder = target ? orderOf(target) : 0;
   const tokensAhead = target
     ? waitingTokens.filter(
-        (t) => t.id !== target.id && t.tokenNumber < target.tokenNumber
+        (t) =>
+          t.id !== target.id &&
+          (orderOf(t) < targetOrder ||
+            (orderOf(t) === targetOrder && t.tokenNumber < target.tokenNumber))
       ).length
     : 0;
+
+  const delayMinutes = Math.max(0, Math.round(params.delayMinutes ?? 0));
 
   const baseResult = {
     ...(target ? { tokenId: target.id } : {}),
@@ -168,6 +181,7 @@ export function calculateQueueEta(params: CalculateEtaParams): EtaCalculationRes
     currentlyServingTokenNumber: servingToken ? servingToken.tokenNumber : null,
     averageServiceMinutes: averageMinutes,
     historicalSampleCount: sampleCount,
+    ...(delayMinutes > 0 ? { delayMinutes } : {}),
     calculatedAt,
   };
 
@@ -232,7 +246,10 @@ export function calculateQueueEta(params: CalculateEtaParams): EtaCalculationRes
       ? computeRemainingServingMinutes(servingToken, averageMinutes, now)
       : 0;
 
-  const rawWait = Math.max(0, currentServingRemaining + tokensAhead * averageMinutes);
+  const rawWait = Math.max(
+    0,
+    delayMinutes + currentServingRemaining + tokensAhead * averageMinutes
+  );
   const estimatedWaitMinutes = Math.round(rawWait);
 
   const margin =
