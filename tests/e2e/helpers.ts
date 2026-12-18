@@ -34,11 +34,12 @@ export async function loginViaUi(page: Page, email: string, password = E2E_PASSW
   await page.locator('#login-email').fill(email);
   await page.locator('#login-password').fill(password);
   await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page).toHaveURL(/\/account$/);
+  await expect(page).toHaveURL(/\/(citizen|officer|admin|account)$/);
+  await page.goto('/account');
 }
 
 export async function logoutViaUi(page: Page): Promise<void> {
   await page.goto('/account');
-  await page.getByRole('button', { name: 'Sign Out' }).click();
+  await page.getByRole('button', { name: 'Sign Out' }).first().click();
   await expect(page).toHaveURL(/\/login$/);
 }

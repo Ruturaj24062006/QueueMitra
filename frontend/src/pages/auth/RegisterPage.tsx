@@ -73,28 +73,36 @@ export function RegisterPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-      <div className="max-w-md w-full rounded-2xl border border-slate-800 bg-slate-900 p-8 shadow-xl">
-        <div className="mb-6 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
-            <UserPlus className="h-5 w-5" />
+    <main className="min-h-screen bg-[#f8faf9] text-slate-900 flex items-center justify-center p-4 sm:p-6">
+      <div className="max-w-md w-full rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm">
+        <div className="mb-6 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-700 text-white">
+              <UserPlus className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold text-slate-900">Create QueueMitra Account</h1>
+              <p className="text-xs text-slate-500">
+                {step === 'form' ? 'Citizen or Officer registration' : 'Verify your email address'}
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-xl font-semibold text-white">Create QueueMitra Account</h1>
-            <p className="text-xs text-slate-400">
-              {step === 'form' ? 'Citizen or Officer registration' : 'Verify your email address'}
-            </p>
-          </div>
+          <Link to="/" className="text-xs font-medium text-teal-700 hover:underline">
+            Home
+          </Link>
         </div>
 
         {statusMessage && (
-          <div className="mb-4 rounded-lg border border-sky-500/40 bg-sky-500/10 p-3 text-sm text-sky-300">
+          <div className="mb-4 rounded-xl border border-teal-200 bg-teal-50 p-3 text-sm text-teal-800">
             {statusMessage}
           </div>
         )}
 
         {error && (
-          <div className="mb-4 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-300">
+          <div
+            role="alert"
+            className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"
+          >
             {error}
           </div>
         )}
@@ -102,7 +110,7 @@ export function RegisterPage() {
         {step === 'form' ? (
           <form onSubmit={handleRegister} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-slate-300" htmlFor="reg-name">
+              <label className="block text-sm font-medium text-slate-700" htmlFor="reg-name">
                 Full Name
               </label>
               <input
@@ -111,12 +119,12 @@ export function RegisterPage() {
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
+                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-300" htmlFor="reg-email">
+              <label className="block text-sm font-medium text-slate-700" htmlFor="reg-email">
                 Email
               </label>
               <input
@@ -125,13 +133,13 @@ export function RegisterPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
+                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-300" htmlFor="reg-phone">
-                Mobile Number (India)
+              <label className="block text-sm font-medium text-slate-700" htmlFor="reg-phone">
+                Phone (+91XXXXXXXXXX)
               </label>
               <input
                 id="reg-phone"
@@ -140,27 +148,27 @@ export function RegisterPage() {
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="+919876543210"
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
+                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-300" htmlFor="reg-type">
+              <label className="block text-sm font-medium text-slate-700" htmlFor="reg-type">
                 Account Type
               </label>
               <select
                 id="reg-type"
                 value={accountType}
                 onChange={(e) => setAccountType(e.target.value as 'CITIZEN' | 'OFFICER')}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
+                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
               >
                 <option value="CITIZEN">Citizen</option>
-                <option value="OFFICER">Officer (Requires Admin Approval)</option>
+                <option value="OFFICER">Facility Officer (requires admin approval)</option>
               </select>
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-300" htmlFor="reg-password">
+              <label className="block text-sm font-medium text-slate-700" htmlFor="reg-password">
                 Password
               </label>
               <input
@@ -169,14 +177,14 @@ export function RegisterPage() {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
+                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
               />
             </div>
 
             <button
               type="submit"
               disabled={submitting}
-              className="w-full rounded-lg bg-sky-500 py-2.5 text-sm font-medium text-slate-950 hover:bg-sky-400 disabled:opacity-50 transition"
+              className="min-h-[44px] w-full rounded-xl bg-teal-700 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50 transition"
             >
               {submitting ? 'Creating account...' : 'Register'}
             </button>
@@ -184,7 +192,7 @@ export function RegisterPage() {
         ) : (
           <form onSubmit={handleConfirm} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-slate-300" htmlFor="verify-code">
+              <label className="block text-sm font-medium text-slate-700" htmlFor="verify-code">
                 Verification Code
               </label>
               <input
@@ -193,23 +201,23 @@ export function RegisterPage() {
                 required
                 value={verificationCode}
                 onChange={(e) => setVerificationCode(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
+                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
               />
             </div>
             <button
               type="submit"
               disabled={submitting}
-              className="w-full rounded-lg bg-sky-500 py-2.5 text-sm font-medium text-slate-950 hover:bg-sky-400 disabled:opacity-50 transition"
+              className="min-h-[44px] w-full rounded-xl bg-teal-700 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50 transition"
             >
               {submitting ? 'Verifying...' : 'Verify Email'}
             </button>
           </form>
         )}
 
-        <p className="mt-6 text-center text-sm text-slate-400">
+        <p className="mt-6 text-center text-sm text-slate-600">
           Already have an account?{' '}
-          <Link to="/login" className="text-sky-400 hover:underline">
-            Sign in
+          <Link to="/login" className="font-semibold text-teal-700 hover:underline">
+            Sign In
           </Link>
         </p>
       </div>

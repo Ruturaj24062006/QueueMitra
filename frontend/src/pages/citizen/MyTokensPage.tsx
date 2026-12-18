@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Clock, CloudSnow, Ticket, XCircle } from 'lucide-react';
-import { NotificationBell } from '../../components/notifications/NotificationBell';
+import { RefreshCw, Ticket, XCircle } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { useDemo } from '../../context/DemoContext';
+import { PortalLayout } from '../../layouts/PortalLayout';
+import {
+  ConfirmationDialog,
+  EmptyState,
+  ErrorState,
+  LoadingSkeleton,
+  QueueProgressBar,
+  StatusBadge,
+  WeatherAdvisoryBanner,
+} from '../../components/ui/SharedUI';
 import {
   citizenService,
   type ArrivalRecommendation,
@@ -12,51 +23,79 @@ import {
 const ACTIVE_STATUSES = new Set(['BOOKED', 'ARRIVED', 'SERVING']);
 
 export function MyTokensPage() {
+  const { user, isDemoMode } = useAuth();
+  const { state: demoState, cancelTokenDemo, getDemoArrivalRecommendation } = useDemo();
+
   const [tokens, setTokens] = useState<CitizenToken[]>([]);
+  const [selected, setSelected] = useState<CitizenToken | null>(null);
   const [etaMap, setEtaMap] = useState<Record<string, TokenEta>>({});
   const [arrivalMap, setArrivalMap] = useState<Record<string, ArrivalRecommendation>>({});
   const [etaLoading, setEtaLoading] = useState(false);
   const [etaError, setEtaError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<CitizenToken | null>(null);
   const [loading, setLoading] = useState(true);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [confirmCancelToken, setConfirmCancelToken] = useState<CitizenToken | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  const loadEtas = useCallback(async (tokenList: CitizenToken[]) => {
-    const active = tokenList.filter((t) => ACTIVE_STATUSES.has(t.status));
-    if (active.length === 0) {
-      setEtaMap({});
-      return;
-    }
+  const loadEtas = useCallback(
+    async (list: CitizenToken[]) => {
+      const activeIds = list.filter((t) => ACTIVE_STATUSES.has(t.status)).map((t) => t.id);
+      if (activeIds.length === 0) return;
 
-    setEtaLoading(true);
-    setEtaError(null);
-    try {
-      const results = await Promise.all(
-        active.map(async (t) => {
-          const rec = await citizenService.getMyArrivalRecommendation(t.id);
-          return [t.id, rec] as const;
-        })
-      );
-      const nextEta: Record<string, TokenEta> = {};
-      const nextArrival: Record<string, ArrivalRecommendation> = {};
-      for (const [id, rec] of results) {
-        nextEta[id] = rec.queueEta;
-        nextArrival[id] = rec;
+      if (isDemoMode) {
+        const nextEta: Record<string, TokenEta> = {};
+        const nextArrival: Record<string, ArrivalRecommendation> = {};
+        for (const t of list.filter((x) => ACTIVE_STATUSES.has(x.status))) {
+          const rec = getDemoArrivalRecommendation(t as never);
+          nextEta[t.id] = rec.queueEta;
+          nextArrival[t.id] = rec;
+        }
+        setEtaMap(nextEta);
+        setArrivalMap(nextArrival);
+        return;
       }
-      setEtaMap(nextEta);
-      setArrivalMap(nextArrival);
-    } catch {
-      setEtaError('Unable to refresh live ETA right now.');
-    } finally {
-      setEtaLoading(false);
-    }
-  }, []);
+
+      setEtaLoading(true);
+      setEtaError(null);
+      try {
+        const results = await Promise.all(
+          activeIds.map(async (id) => {
+            const rec = await citizenService.getMyArrivalRecommendation(id);
+            return [id, rec] as const;
+          })
+        );
+        const nextEta: Record<string, TokenEta> = {};
+        const nextArrival: Record<string, ArrivalRecommendation> = {};
+        for (const [id, rec] of results) {
+          nextEta[id] = rec.queueEta;
+          nextArrival[id] = rec;
+        }
+        setEtaMap(nextEta);
+        setArrivalMap(nextArrival);
+      } catch {
+        setEtaError('Unable to refresh live ETA right now.');
+      } finally {
+        setEtaLoading(false);
+      }
+    },
+    [isDemoMode, getDemoArrivalRecommendation]
+  );
 
   const loadTokens = useCallback(async () => {
     setLoading(true);
     setError(null);
+
+    if (isDemoMode) {
+      const list = demoState.tokens.filter(
+        (t) => t.citizenUserId === (user?.id ?? 'demo-citizen-1')
+      );
+      setTokens(list);
+      await loadEtas(list);
+      setLoading(false);
+      return;
+    }
+
     try {
       const list = await citizenService.listMyTokens();
       setTokens(list);
@@ -66,14 +105,14 @@ export function MyTokensPage() {
     } finally {
       setLoading(false);
     }
-  }, [loadEtas]);
+  }, [loadEtas, isDemoMode, demoState.tokens, user?.id]);
 
   useEffect(() => {
     void loadTokens();
   }, [loadTokens]);
 
-  // Poll ETA only while there is at least one active token
   useEffect(() => {
+    if (isDemoMode) return;
     const hasActive = tokens.some((t) => ACTIVE_STATUSES.has(t.status));
     if (!hasActive) return;
 
@@ -81,16 +120,22 @@ export function MyTokensPage() {
       void loadEtas(tokens);
     }, 15_000);
     return () => clearInterval(timer);
-  }, [tokens, loadEtas]);
+  }, [tokens, loadEtas, isDemoMode]);
 
-  async function handleCancel(token: CitizenToken) {
-    if (!window.confirm(`Cancel Token #${token.tokenNumber}? Cancelled numbers cannot be reused.`)) {
-      return;
-    }
-
+  async function executeCancel(token: CitizenToken) {
     setError(null);
     setSuccess(null);
     setCancellingId(token.id);
+
+    if (isDemoMode) {
+      cancelTokenDemo(token.id);
+      setSuccess(`Token #${token.tokenNumber} has been cancelled.`);
+      setSelected({ ...token, status: 'CANCELLED' });
+      setCancellingId(null);
+      setConfirmCancelToken(null);
+      return;
+    }
+
     try {
       const updated = await citizenService.cancelMyToken(token.id);
       setSuccess(`Token #${updated.tokenNumber} has been cancelled.`);
@@ -102,6 +147,7 @@ export function MyTokensPage() {
       setError('Unable to cancel this token.');
     } finally {
       setCancellingId(null);
+      setConfirmCancelToken(null);
     }
   }
 
@@ -118,60 +164,54 @@ export function MyTokensPage() {
   const selectedArrival = selected ? arrivalMap[selected.id] : undefined;
 
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 p-6">
-      <div className="mx-auto max-w-5xl space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
-              <Ticket className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-white">My Queue Tokens</h1>
-              <p className="text-sm text-slate-400">Track live ETA, today&apos;s bookings, and past visits</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            <NotificationBell />
-            <Link
-              to="/facilities"
-              className="rounded-lg bg-sky-500 px-4 py-2 text-sm font-medium text-slate-950 hover:bg-sky-400"
-            >
-              Book New Token
-            </Link>
-          </div>
-        </header>
+    <PortalLayout
+      title="My Queue Tokens"
+      subtitle="Track live ETA, winter arrival windows, and past visits"
+    >
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => void loadTokens()}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Refresh Live Status
+          </button>
+          <Link
+            to="/facilities"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-teal-700 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-800"
+          >
+            <Ticket className="h-4 w-4" />
+            Book New Token
+          </Link>
+        </div>
 
-        {error && (
-          <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-300">
-            {error}
-          </div>
-        )}
-        {etaError && (
-          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-300">
-            {etaError}
-          </div>
-        )}
+        {error && <ErrorState message={error} onRetry={() => void loadTokens()} />}
         {success && (
-          <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-300">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
             {success}
           </div>
         )}
 
         {loading ? (
-          <p className="text-sm text-slate-400">Loading your tokens...</p>
+          <LoadingSkeleton rows={3} />
         ) : tokens.length === 0 ? (
-          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-8 text-center">
-            <p className="text-slate-300">You have not booked any tokens yet.</p>
-            <Link
-              to="/facilities"
-              className="mt-4 inline-block rounded-lg bg-sky-500 px-5 py-2 text-sm font-medium text-slate-950"
-            >
-              Discover Facilities
-            </Link>
-          </div>
+          <EmptyState
+            title="You have not booked any tokens yet"
+            description="Discover a public service facility to book your first digital queue token."
+            action={
+              <Link
+                to="/facilities"
+                className="inline-flex min-h-[44px] items-center rounded-xl bg-teal-700 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-800"
+              >
+                Find Services
+              </Link>
+            }
+          />
         ) : (
           <div className="grid gap-6 lg:grid-cols-2">
-            <div className="space-y-6">
+            <div className="space-y-5">
               <TokenSection
                 title={`Today's Tokens (${todaysTokens.length})`}
                 tokens={todaysTokens}
@@ -188,77 +228,78 @@ export function MyTokensPage() {
               />
             </div>
 
-            <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6 h-fit">
-              <h2 className="text-lg font-semibold text-white">Token Details & Live ETA</h2>
+            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+              <h2 className="text-lg font-bold text-slate-900">Token Details &amp; Live ETA</h2>
               {!selected ? (
-                <p className="mt-3 text-sm text-slate-400">
-                  Select a token to view live waiting time, arrival window, or cancellation options.
+                <p className="mt-3 text-sm text-slate-500">
+                  Select a token to view live waiting time, winter arrival window, or cancellation options.
                 </p>
               ) : (
-                <div className="mt-4 space-y-3 text-sm">
-                  <div className="flex items-center justify-between">
-                    <span className="text-2xl font-bold text-sky-400">
+                <div className="mt-4 space-y-4 text-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-2xl font-bold text-teal-700">
                       Token #{selected.tokenNumber}
                     </span>
-                    <span className="rounded-full bg-slate-800 px-3 py-1 text-xs font-medium text-slate-200">
-                      {selected.status}
-                    </span>
+                    <StatusBadge status={selected.status} />
                   </div>
-                  <p className="font-medium text-white">{selected.facilityName ?? 'Facility'}</p>
-                  <p className="text-xs text-slate-400">
-                    {selected.serviceName ?? 'Service'} · Date: {selected.queueDate ?? '—'}
-                  </p>
+                  <div>
+                    <p className="font-semibold text-slate-900">{selected.facilityName}</p>
+                    <p className="text-slate-600">
+                      {selected.serviceName} · {selected.facilityCity}
+                    </p>
+                  </div>
 
                   {ACTIVE_STATUSES.has(selected.status) && (
-                    <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4 space-y-2 text-xs">
+                    <div className="rounded-xl border border-slate-200 bg-[#f8faf9] p-4 space-y-3 text-xs">
                       {etaLoading && !selectedEta ? (
-                        <p className="text-slate-400">Calculating ETA...</p>
+                        <p className="text-slate-500">Calculating queue ETA...</p>
+                      ) : etaError ? (
+                        <p className="text-amber-800">{etaError}</p>
                       ) : selectedEta ? (
                         <>
-                          <div className="flex items-center justify-between">
-                            <span className="inline-flex items-center gap-1 text-slate-300 font-medium">
-                              <Clock className="h-3.5 w-3.5 text-sky-400" />
-                              Queue Status: {selectedEta.queueStatus}
+                          <QueueProgressBar
+                            currentTokenNumber={selectedEta.currentlyServingTokenNumber ?? 0}
+                            myTokenNumber={selected.tokenNumber}
+                            peopleAhead={selectedEta.tokensAhead}
+                          />
+                          <div className="flex justify-between text-slate-600">
+                            <span>Tokens Ahead</span>
+                            <span className="font-semibold text-slate-900">
+                              {selectedEta.tokensAhead}
                             </span>
-                            {selectedEta.isProvisional && (
-                              <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-300">
-                                Provisional
-                              </span>
-                            )}
                           </div>
-                          <p className="text-slate-300">
-                            People ahead: <strong className="text-white">{selectedEta.tokensAhead}</strong>
-                          </p>
-                          {selectedEta.estimatedWaitRangeMinutes ? (
-                            <p className="text-slate-300">
-                              Estimated wait:{' '}
-                              <strong className="text-white">
+                          {selectedEta.estimatedWaitRangeMinutes && (
+                            <div className="flex justify-between text-slate-600">
+                              <span>Estimated Wait</span>
+                              <span className="font-semibold text-teal-700">
                                 {selectedEta.estimatedWaitRangeMinutes.min}–
-                                {selectedEta.estimatedWaitRangeMinutes.max} minutes
-                              </strong>
-                            </p>
-                          ) : (
-                            <p className="text-amber-300">Estimated wait: Unavailable</p>
+                                {selectedEta.estimatedWaitRangeMinutes.max} mins
+                              </span>
+                            </div>
                           )}
                           {selectedEta.estimatedArrivalRange && (
-                            <p className="text-slate-300">
-                              Suggested arrival:{' '}
-                              <strong className="text-sky-300">
+                            <div className="flex justify-between text-slate-600">
+                              <span>Estimated Turn Window</span>
+                              <span className="font-semibold text-slate-900">
                                 {selectedEta.estimatedArrivalRange.earliest}–
                                 {selectedEta.estimatedArrivalRange.latest}
-                              </strong>
-                            </p>
+                              </span>
+                            </div>
                           )}
-                          <p className="text-slate-400">{selectedEta.reason}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {selectedEta.reason} (Estimate only; not a guaranteed service time.)
+                          </p>
+                          <p className="text-[11px] text-slate-400">
+                            Last updated: {new Date(selectedEta.calculatedAt).toLocaleTimeString()}
+                          </p>
 
                           {selectedArrival && (
-                            <div className="mt-3 border-t border-slate-800 pt-3 space-y-1.5">
-                              <p className="inline-flex items-center gap-1.5 font-medium text-sky-300">
-                                <CloudSnow className="h-3.5 w-3.5" />
+                            <div className="pt-2 space-y-2 border-t border-slate-200">
+                              <p className="font-semibold text-slate-900">
                                 Winter Arrival Intelligence
                               </p>
                               {selectedArrival.suggestedArrivalWindow && (
-                                <p className="text-slate-200">
+                                <p className="text-slate-800">
                                   Suggested arrival:{' '}
                                   <strong>
                                     {selectedArrival.suggestedArrivalWindow.earliest}–
@@ -266,31 +307,19 @@ export function MyTokensPage() {
                                   </strong>
                                 </p>
                               )}
-                              {selectedArrival.weatherAvailable && selectedArrival.weather ? (
-                                <>
-                                  <p className="text-slate-300">
-                                    Weather: <strong>{selectedArrival.weather.condition}</strong>
-                                    {selectedArrival.weather.apparentTemperatureC !== null &&
-                                      ` · Feels like ${selectedArrival.weather.apparentTemperatureC}°C`}
-                                  </p>
-                                  {selectedArrival.advisory && (
-                                    <p className="text-amber-200">{selectedArrival.advisory}</p>
-                                  )}
-                                  {selectedArrival.lastWeatherUpdatedAt && (
-                                    <p className="text-[11px] text-slate-500">
-                                      Weather updated:{' '}
-                                      {new Date(selectedArrival.lastWeatherUpdatedAt).toLocaleTimeString()}
-                                    </p>
-                                  )}
-                                </>
-                              ) : (
-                                <p className="text-slate-400">{selectedArrival.reason}</p>
-                              )}
+                              <WeatherAdvisoryBanner
+                                weatherAvailable={selectedArrival.weatherAvailable}
+                                condition={selectedArrival.weather?.condition}
+                                apparentTempC={selectedArrival.weather?.apparentTemperatureC}
+                                visibilityMeters={selectedArrival.weather?.visibilityMeters}
+                                advisory={selectedArrival.advisory}
+                                fallbackReason={selectedArrival.reason}
+                              />
                             </div>
                           )}
                         </>
                       ) : (
-                        <p className="text-slate-400">ETA unavailable.</p>
+                        <p className="text-slate-500">ETA unavailable.</p>
                       )}
                     </div>
                   )}
@@ -299,8 +328,8 @@ export function MyTokensPage() {
                     <button
                       type="button"
                       disabled={cancellingId === selected.id}
-                      onClick={() => void handleCancel(selected)}
-                      className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 py-2 text-sm font-medium text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+                      onClick={() => setConfirmCancelToken(selected)}
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-rose-300 bg-rose-50 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
                     >
                       <XCircle className="h-4 w-4" />
                       {cancellingId === selected.id ? 'Cancelling...' : 'Cancel Token'}
@@ -312,7 +341,19 @@ export function MyTokensPage() {
           </div>
         )}
       </div>
-    </main>
+
+      <ConfirmationDialog
+        open={Boolean(confirmCancelToken)}
+        title={`Cancel Token #${confirmCancelToken?.tokenNumber ?? ''}?`}
+        message="Cancelled token numbers cannot be reused. Are you sure you want to cancel this booking?"
+        confirmLabel="Yes, Cancel Token"
+        loading={Boolean(cancellingId)}
+        onConfirm={() => {
+          if (confirmCancelToken) void executeCancel(confirmCancelToken);
+        }}
+        onCancel={() => setConfirmCancelToken(null)}
+      />
+    </PortalLayout>
   );
 }
 
@@ -331,7 +372,7 @@ function TokenSection({
 }) {
   return (
     <section className="space-y-2.5">
-      <h2 className="text-sm font-semibold text-slate-300">{title}</h2>
+      <h2 className="text-sm font-bold text-slate-700">{title}</h2>
       {tokens.length === 0 ? (
         <p className="text-xs text-slate-500">None</p>
       ) : (
@@ -342,28 +383,26 @@ function TokenSection({
               key={t.id}
               type="button"
               onClick={() => onSelect(t)}
-              className={`w-full text-left rounded-xl border p-4 transition ${
+              className={`w-full text-left rounded-2xl border p-4 shadow-sm transition ${
                 selectedId === t.id
-                  ? 'border-sky-500 bg-slate-900'
-                  : 'border-slate-800 bg-slate-900/60 hover:border-slate-700'
+                  ? 'border-teal-600 bg-teal-50/40'
+                  : 'border-slate-200 bg-white hover:border-teal-300'
               }`}
             >
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-white">Token #{t.tokenNumber}</span>
-                <span className="text-xs font-medium text-sky-400">{t.status}</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-slate-900">Token #{t.tokenNumber}</span>
+                <StatusBadge status={t.status} />
               </div>
-              <p className="mt-1 text-xs text-slate-300">
+              <p className="mt-1 text-xs font-medium text-slate-700">
                 {t.facilityName} — {t.serviceName}
               </p>
-              {eta && ACTIVE_STATUSES.has(t.status) && (
-                <p className="mt-1 text-[11px] text-slate-400">
-                  Ahead: {eta.tokensAhead} ·{' '}
-                  {eta.estimatedWaitRangeMinutes
-                    ? `Wait: ${eta.estimatedWaitRangeMinutes.min}–${eta.estimatedWaitRangeMinutes.max} min`
-                    : eta.queueStatus}
+              {eta && eta.estimatedWaitRangeMinutes && (
+                <p className="mt-1 text-xs text-teal-700 font-medium">
+                  Ahead: {eta.tokensAhead} · Wait: {eta.estimatedWaitRangeMinutes.min}–
+                  {eta.estimatedWaitRangeMinutes.max} min
                 </p>
               )}
-              <p className="mt-0.5 text-[11px] text-slate-500">Date: {t.queueDate ?? '—'}</p>
+              <p className="mt-0.5 text-[11px] text-slate-500">Date: {t.queueDate}</p>
             </button>
           );
         })

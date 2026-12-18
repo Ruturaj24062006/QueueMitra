@@ -8,8 +8,8 @@ test.describe('Authentication, Session Persistence, and RBAC', () => {
 
   test('citizen login, page refresh session persistence, and logout', async ({ page }) => {
     await loginViaUi(page, TEST_ACCOUNTS.citizen1);
-    await expect(page.getByText('Aarav Citizen E2E')).toBeVisible();
-    await expect(page.getByText('CITIZEN', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Aarav Citizen E2E' })).toBeVisible();
+    await expect(page.getByText('CITIZEN', { exact: true }).first()).toBeVisible();
 
     // Refreshing protected page preserves session
     await page.goto('/citizen/tokens');
@@ -24,8 +24,8 @@ test.describe('Authentication, Session Persistence, and RBAC', () => {
 
   test('officer login, logout, and role restrictions', async ({ page }) => {
     await loginViaUi(page, TEST_ACCOUNTS.officer);
-    await expect(page.getByText('E2E Clinic Officer')).toBeVisible();
-    await expect(page.getByText('OFFICER', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'E2E Clinic Officer' })).toBeVisible();
+    await expect(page.getByText('OFFICER', { exact: true }).first()).toBeVisible();
 
     // Officer cannot access admin route
     await page.goto('/admin');
@@ -40,8 +40,8 @@ test.describe('Authentication, Session Persistence, and RBAC', () => {
     await expect(page).toHaveURL(/\/login$/);
 
     await loginViaUi(page, TEST_ACCOUNTS.admin);
-    await expect(page.getByText('E2E State Admin')).toBeVisible();
-    await expect(page.getByText('ADMIN', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'E2E State Admin' })).toBeVisible();
+    await expect(page.getByText('ADMIN', { exact: true }).first()).toBeVisible();
 
     await page.goto('/admin');
     await expect(page.getByRole('heading', { name: 'Government Admin Oversight' })).toBeVisible();
@@ -73,6 +73,6 @@ test.describe('Authentication, Session Persistence, and RBAC', () => {
     await page.locator('#reg-phone').fill('123');
     await page.locator('#reg-password').fill('short');
     await page.getByRole('button', { name: 'Register', exact: true }).click();
-    await expect(page.locator('.text-rose-300')).toBeVisible();
+    await expect(page.getByRole('alert')).toBeVisible();
   });
 });

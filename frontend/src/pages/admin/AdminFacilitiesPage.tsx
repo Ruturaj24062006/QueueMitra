@@ -1,7 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { NotificationBell } from '../../components/notifications/NotificationBell';
+import {
+  Bar,
+  BarChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { useAuth } from '../../context/AuthContext';
+import { useDemo } from '../../context/DemoContext';
+import { PortalLayout } from '../../layouts/PortalLayout';
+import {
+  ErrorState,
+  LoadingSkeleton,
+  StatCard,
+  StatusBadge,
+} from '../../components/ui/SharedUI';
 import {
   adminService,
   type AdminDashboardStats,
@@ -15,6 +29,9 @@ import type { Facility, FacilityApprovalStatus } from '../../types/facility';
 type AdminTab = 'overview' | 'facilities' | 'officers' | 'queues' | 'audit';
 
 export function AdminFacilitiesPage() {
+  const { isDemoMode } = useAuth();
+  const { state: demoState, approveFacilityDemo, rejectFacilityDemo } = useDemo();
+
   const [tab, setTab] = useState<AdminTab>('overview');
   const [stats, setStats] = useState<AdminDashboardStats | null>(null);
   const [facilities, setFacilities] = useState<Facility[]>([]);
@@ -35,6 +52,80 @@ export function AdminFacilitiesPage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
+
+    if (isDemoMode) {
+      const facs = demoState.facilities;
+      const approved = facs.filter((f) => f.approvalStatus === 'APPROVED').length;
+      const pending = facs.filter((f) => f.approvalStatus === 'PENDING').length;
+      const rejected = facs.filter((f) => f.approvalStatus === 'REJECTED').length;
+      setFacilities(facs);
+      setStats({
+        facilities: { total: facs.length, approved, pending, rejected },
+        officers: { active: 1, pendingOrInactive: 0 },
+        queues: {
+          open: Object.values(demoState.queues).filter((q) => q.status === 'OPEN').length,
+          paused: Object.values(demoState.queues).filter((q) => q.status === 'PAUSED').length,
+          closed: Object.values(demoState.queues).filter((q) => q.status === 'CLOSED').length,
+        },
+        todaysTokens: demoState.tokens.length,
+        dailyTokenActivity: [
+          { date: 'Today (Demo)', count: demoState.tokens.length },
+        ],
+      });
+      setOfficers([
+        {
+          id: 'demo-officer-1',
+          cognitoSub: 'demo-officer-sub',
+          fullName: 'Priya Thakur (Demo Officer)',
+          email: 'officer.demo@queuemitra.local',
+          phone: '+919816000002',
+          role: 'OFFICER',
+          isActive: true,
+          assignedFacilitiesCount: approved,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+      setQueues(
+        Object.values(demoState.queues).map((q) => {
+          const svc = demoState.services.find((s) => s.id === q.serviceId);
+          const fac = facs.find((f) => f.id === svc?.facilityId);
+          return {
+            queueId: q.queueId,
+            facilityId: fac?.id ?? '',
+            facilityName: fac?.name ?? 'Demo Facility',
+            facilityCity: fac?.city ?? 'Shimla',
+            serviceId: q.serviceId,
+            serviceName: svc?.name ?? 'Service',
+            queueDate: 'Today',
+            status: q.status,
+            currentTokenNumber: q.currentTokenNumber,
+            waitingCount: demoState.tokens.filter(
+              (t) => t.queueId === q.queueId && (t.status === 'BOOKED' || t.status === 'ARRIVED')
+            ).length,
+            completedCount: demoState.tokens.filter(
+              (t) => t.queueId === q.queueId && t.status === 'COMPLETED'
+            ).length,
+            averageServiceMinutes: svc?.averageServiceMinutes ?? 10,
+          };
+        })
+      );
+      setAuditLogs([
+        {
+          id: 'demo-audit-1',
+          actorUserId: 'demo-admin-1',
+          actorName: 'Rajesh Verma (Demo Admin)',
+          actorRole: 'ADMIN',
+          action: 'DEMO_MODE_INITIALIZED',
+          entityType: 'SYSTEM',
+          entityId: null,
+          metadata: {},
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+      setLoading(false);
+      return;
+    }
+
     try {
       const [dash, facList, offList, qList, logRes] = await Promise.all([
         adminService.getDashboard(),
@@ -57,7 +148,7 @@ export function AdminFacilitiesPage() {
     } finally {
       setLoading(false);
     }
-  }, [auditActionFilter]);
+  }, [auditActionFilter, isDemoMode, demoState.facilities, demoState.queues, demoState.services, demoState.tokens]);
 
   useEffect(() => {
     void loadData();
@@ -67,6 +158,16 @@ export function AdminFacilitiesPage() {
     if (!window.confirm('Approve this facility?')) return;
     setError(null);
     setSuccess(null);
+
+    if (isDemoMode) {
+      approveFacilityDemo(id);
+      setSelectedFacility((prev) =>
+        prev ? { ...prev, approvalStatus: 'APPROVED', rejectionReason: null } : null
+      );
+      setSuccess('Facility approved.');
+      return;
+    }
+
     try {
       const updated = await facilityService.approveFacility(id);
       setSelectedFacility(updated);
@@ -85,6 +186,17 @@ export function AdminFacilitiesPage() {
     if (!window.confirm('Reject this facility?')) return;
     setError(null);
     setSuccess(null);
+
+    if (isDemoMode) {
+      rejectFacilityDemo(id, rejectionReason.trim());
+      setSelectedFacility((prev) =>
+        prev ? { ...prev, approvalStatus: 'REJECTED', rejectionReason: rejectionReason.trim() } : null
+      );
+      setRejectionReason('');
+      setSuccess('Facility rejected.');
+      return;
+    }
+
     try {
       const updated = await facilityService.rejectFacility(id, rejectionReason.trim());
       setSelectedFacility(updated);
@@ -98,6 +210,10 @@ export function AdminFacilitiesPage() {
 
   async function handleApproveOfficer(officer: AdminOfficer) {
     if (!window.confirm('Approve this officer and assign OFFICER permissions?')) return;
+    if (isDemoMode) {
+      setSuccess('Officer approved.');
+      return;
+    }
     setError(null);
     setSuccess(null);
     try {
@@ -115,6 +231,10 @@ export function AdminFacilitiesPage() {
       return;
     }
     if (!window.confirm('Reject this officer registration?')) return;
+    if (isDemoMode) {
+      setSuccess('Officer registration rejected.');
+      return;
+    }
     setError(null);
     setSuccess(null);
     try {
@@ -136,6 +256,10 @@ export function AdminFacilitiesPage() {
     ) {
       return;
     }
+    if (isDemoMode) {
+      setSuccess(`Officer ${nextActive ? 'activated' : 'deactivated'}.`);
+      return;
+    }
     setError(null);
     setSuccess(null);
     try {
@@ -149,24 +273,20 @@ export function AdminFacilitiesPage() {
 
   const visibleFacilities = facilities.filter((f) => f.approvalStatus === facilityFilter);
 
-  return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 p-6">
-      <div className="mx-auto max-w-6xl space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-white">Government Admin Oversight</h1>
-              <p className="text-sm text-slate-400">
-                Manage facilities, officers, live queues, and immutable audit logs
-              </p>
-            </div>
-          </div>
-          <NotificationBell />
-        </header>
+  const facilityChartData = stats
+    ? [
+        { name: 'Approved', count: stats.facilities.approved },
+        { name: 'Pending', count: stats.facilities.pending },
+        { name: 'Rejected', count: stats.facilities.rejected },
+      ]
+    : [];
 
+  return (
+    <PortalLayout
+      title="Government Admin Oversight"
+      subtitle="Manage facilities, officers, live queues, and immutable audit logs"
+    >
+      <div className="space-y-6">
         <nav className="flex flex-wrap gap-2">
           {(
             [
@@ -181,10 +301,10 @@ export function AdminFacilitiesPage() {
               key={key}
               type="button"
               onClick={() => setTab(key)}
-              className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
+              className={`min-h-[44px] rounded-xl px-4 py-2 text-sm font-semibold transition ${
                 tab === key
-                  ? 'bg-sky-500 text-slate-950'
-                  : 'border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                  ? 'bg-teal-700 text-white shadow-sm'
+                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
               {label}
@@ -192,51 +312,71 @@ export function AdminFacilitiesPage() {
           ))}
         </nav>
 
-        {error && (
-          <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-300">
-            {error}
-          </div>
-        )}
+        {error && <ErrorState message={error} onRetry={() => void loadData()} />}
         {success && (
-          <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-300">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
             {success}
           </div>
         )}
 
         {loading ? (
-          <p className="text-sm text-slate-400">Loading oversight dashboard...</p>
+          <LoadingSkeleton rows={3} />
         ) : (
           <>
             {tab === 'overview' && stats && (
               <div className="space-y-6">
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                   <StatCard label="Total Facilities" value={stats.facilities.total} />
-                  <StatCard label="Approved Facilities" value={stats.facilities.approved} />
-                  <StatCard label="Pending Facilities" value={stats.facilities.pending} />
+                  <StatCard label="Approved Facilities" value={stats.facilities.approved} accent="emerald" />
+                  <StatCard label="Pending Facilities" value={stats.facilities.pending} accent="amber" />
                   <StatCard label="Rejected Facilities" value={stats.facilities.rejected} />
-                  <StatCard label="Active Officers" value={stats.officers.active} />
-                  <StatCard label="Pending/Inactive Officers" value={stats.officers.pendingOrInactive} />
+                  <StatCard label="Active Officers" value={stats.officers.active} accent="emerald" />
+                  <StatCard
+                    label="Pending/Inactive Officers"
+                    value={stats.officers.pendingOrInactive}
+                    accent="amber"
+                  />
                   <StatCard label="Today's Tokens" value={stats.todaysTokens} />
                   <StatCard label="Open Queues" value={stats.queues.open} />
                 </div>
 
-                <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-                  <h2 className="text-base font-semibold text-white">Daily Token Activity</h2>
-                  {stats.dailyTokenActivity.length === 0 ? (
-                    <p className="mt-4 text-xs text-slate-400">No token activity recorded yet.</p>
-                  ) : (
-                    <div className="mt-4 h-60 w-full">
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                    <h2 className="mb-4 text-sm font-bold text-slate-900">
+                      Facility Approval Status
+                    </h2>
+                    <div className="h-56 w-full">
                       <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={stats.dailyTokenActivity}>
-                          <XAxis dataKey="date" stroke="#94a3b8" fontSize={12} />
-                          <YAxis stroke="#94a3b8" fontSize={12} />
+                        <BarChart data={facilityChartData}>
+                          <XAxis dataKey="name" stroke="#475569" fontSize={12} />
+                          <YAxis allowDecimals={false} stroke="#475569" fontSize={12} />
                           <Tooltip />
-                          <Bar dataKey="count" fill="#38bdf8" radius={[4, 4, 0, 0]} />
+                          <Bar dataKey="count" fill="#0f766e" radius={[6, 6, 0, 0]} />
                         </BarChart>
                       </ResponsiveContainer>
                     </div>
-                  )}
-                </section>
+                  </section>
+
+                  <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                    <h2 className="mb-4 text-sm font-bold text-slate-900">
+                      Daily Token Activity
+                    </h2>
+                    {stats.dailyTokenActivity.length === 0 ? (
+                      <p className="text-sm text-slate-500">No recent token activity.</p>
+                    ) : (
+                      <div className="h-56 w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={stats.dailyTokenActivity}>
+                            <XAxis dataKey="date" stroke="#475569" fontSize={11} />
+                            <YAxis allowDecimals={false} stroke="#475569" fontSize={12} />
+                            <Tooltip />
+                            <Bar dataKey="count" fill="#d97706" radius={[6, 6, 0, 0]} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    )}
+                  </section>
+                </div>
               </div>
             )}
 
@@ -247,11 +387,14 @@ export function AdminFacilitiesPage() {
                     <button
                       key={s}
                       type="button"
-                      onClick={() => setFacilityFilter(s)}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
+                      onClick={() => {
+                        setFacilityFilter(s);
+                        setSelectedFacility(null);
+                      }}
+                      className={`min-h-[40px] rounded-xl px-3.5 py-1.5 text-xs font-semibold ${
                         facilityFilter === s
-                          ? 'bg-sky-500 text-slate-950'
-                          : 'border border-slate-800 bg-slate-900 text-slate-300'
+                          ? 'bg-teal-700 text-white'
+                          : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                       }`}
                     >
                       {s}
@@ -260,23 +403,28 @@ export function AdminFacilitiesPage() {
                 </div>
 
                 <div className="grid gap-6 lg:grid-cols-2">
-                  <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-2.5">
+                  <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-2.5">
                     {visibleFacilities.length === 0 ? (
-                      <p className="text-sm text-slate-400">No {facilityFilter.toLowerCase()} facilities.</p>
+                      <p className="text-sm text-slate-500">
+                        No {facilityFilter.toLowerCase()} facilities.
+                      </p>
                     ) : (
                       visibleFacilities.map((f) => (
                         <button
                           key={f.id}
                           type="button"
                           onClick={() => setSelectedFacility(f)}
-                          className={`w-full rounded-xl border p-4 text-left ${
+                          className={`w-full rounded-xl border p-4 text-left transition ${
                             selectedFacility?.id === f.id
-                              ? 'border-sky-500 bg-slate-950'
-                              : 'border-slate-800 bg-slate-950/60'
+                              ? 'border-teal-600 bg-teal-50/40'
+                              : 'border-slate-200 bg-[#f8faf9] hover:border-teal-300'
                           }`}
                         >
-                          <p className="font-medium text-white">{f.name}</p>
-                          <p className="text-xs text-slate-400">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="font-semibold text-slate-900">{f.name}</p>
+                            <StatusBadge status={f.approvalStatus} />
+                          </div>
+                          <p className="mt-1 text-xs text-slate-600">
                             {f.category} · {f.city}, {f.state}
                           </p>
                         </button>
@@ -284,28 +432,30 @@ export function AdminFacilitiesPage() {
                     )}
                   </section>
 
-                  <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+                  <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                     {!selectedFacility ? (
-                      <p className="text-sm text-slate-400">Select a facility to inspect.</p>
+                      <p className="text-sm text-slate-500">Select a facility to inspect.</p>
                     ) : (
                       <div className="space-y-3 text-sm">
-                        <h3 className="text-lg font-semibold text-white">{selectedFacility.name}</h3>
-                        <p className="text-xs text-sky-400">{selectedFacility.category}</p>
-                        <p className="text-slate-300">
-                          {selectedFacility.address}, {selectedFacility.city}, {selectedFacility.state}{' '}
-                          - {selectedFacility.postalCode}
+                        <h3 className="text-lg font-bold text-slate-900">{selectedFacility.name}</h3>
+                        <p className="text-xs font-semibold text-teal-700">
+                          {selectedFacility.category}
+                        </p>
+                        <p className="text-slate-600">
+                          {selectedFacility.address}, {selectedFacility.city},{' '}
+                          {selectedFacility.state} - {selectedFacility.postalCode}
                         </p>
                         {selectedFacility.rejectionReason && (
-                          <p className="text-xs text-rose-300">
+                          <p className="text-xs font-medium text-rose-700">
                             Rejection Reason: {selectedFacility.rejectionReason}
                           </p>
                         )}
                         {selectedFacility.approvalStatus === 'PENDING' && (
-                          <div className="space-y-3 border-t border-slate-800 pt-3">
+                          <div className="space-y-3 border-t border-slate-200 pt-3">
                             <button
                               type="button"
                               onClick={() => void handleApproveFacility(selectedFacility.id)}
-                              className="w-full rounded-lg bg-emerald-500 py-2 text-sm font-medium text-slate-950"
+                              className="min-h-[44px] w-full rounded-xl bg-emerald-600 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
                             >
                               Approve Facility
                             </button>
@@ -314,12 +464,12 @@ export function AdminFacilitiesPage() {
                               value={rejectionReason}
                               onChange={(e) => setRejectionReason(e.target.value)}
                               placeholder="Rejection reason (min 5 chars)..."
-                              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
                             />
                             <button
                               type="button"
                               onClick={() => void handleRejectFacility(selectedFacility.id)}
-                              className="w-full rounded-lg border border-rose-500/40 bg-rose-500/15 py-2 text-sm text-rose-300"
+                              className="min-h-[44px] w-full rounded-xl border border-rose-300 bg-rose-50 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-100"
                             >
                               Reject Facility
                             </button>
@@ -333,55 +483,47 @@ export function AdminFacilitiesPage() {
             )}
 
             {tab === 'officers' && (
-              <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6 space-y-4">
+              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-lg font-semibold text-white">Officer Accounts</h2>
+                  <h2 className="text-lg font-bold text-slate-900">Officer Accounts</h2>
                   <input
                     type="text"
                     value={officerRejectReason}
                     onChange={(e) => setOfficerRejectReason(e.target.value)}
                     placeholder="Rejection reason (for Reject action)..."
-                    className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white min-w-[260px]"
+                    className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 min-w-[260px]"
                   />
                 </div>
                 {officers.length === 0 ? (
-                  <p className="text-sm text-slate-400">No officer accounts found.</p>
+                  <p className="text-sm text-slate-500">No officer accounts found.</p>
                 ) : (
                   <div className="space-y-2.5">
                     {officers.map((off) => (
                       <div
                         key={off.id}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-xs"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#f8faf9] p-4 text-xs"
                       >
                         <div>
-                          <p className="font-semibold text-white text-sm">{off.fullName}</p>
-                          <p className="text-slate-400">
+                          <p className="font-semibold text-slate-900 text-sm">{off.fullName}</p>
+                          <p className="text-slate-600">
                             {off.email} · Assigned facilities: {off.assignedFacilitiesCount}
                           </p>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 font-medium ${
-                              off.isActive
-                                ? 'bg-emerald-500/15 text-emerald-300'
-                                : 'bg-amber-500/15 text-amber-300'
-                            }`}
-                          >
-                            {off.isActive ? 'ACTIVE' : 'PENDING / INACTIVE'}
-                          </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <StatusBadge status={off.isActive ? 'ACTIVE' : 'PENDING / INACTIVE'} />
                           {!off.isActive && (
                             <>
                               <button
                                 type="button"
                                 onClick={() => void handleApproveOfficer(off)}
-                                className="rounded bg-emerald-500 px-3 py-1 font-medium text-slate-950"
+                                className="min-h-[36px] rounded-lg bg-emerald-600 px-3 py-1 font-semibold text-white hover:bg-emerald-700"
                               >
                                 Approve
                               </button>
                               <button
                                 type="button"
                                 onClick={() => void handleRejectOfficer(off.id)}
-                                className="rounded border border-rose-500/40 px-3 py-1 text-rose-300"
+                                className="min-h-[36px] rounded-lg border border-rose-300 bg-rose-50 px-3 py-1 font-semibold text-rose-700"
                               >
                                 Reject
                               </button>
@@ -390,7 +532,7 @@ export function AdminFacilitiesPage() {
                           <button
                             type="button"
                             onClick={() => void handleToggleOfficer(off)}
-                            className="rounded border border-slate-700 px-3 py-1 text-slate-200"
+                            className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-3 py-1 font-semibold text-slate-700 hover:bg-slate-50"
                           >
                             {off.isActive ? 'Deactivate' : 'Activate'}
                           </button>
@@ -403,31 +545,29 @@ export function AdminFacilitiesPage() {
             )}
 
             {tab === 'queues' && (
-              <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6 space-y-3">
-                <h2 className="text-lg font-semibold text-white">
+              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-3">
+                <h2 className="text-lg font-bold text-slate-900">
                   Platform-Wide Live Queues (Read-Only)
                 </h2>
                 {queues.length === 0 ? (
-                  <p className="text-sm text-slate-400">No queues opened today.</p>
+                  <p className="text-sm text-slate-500">No queues opened today.</p>
                 ) : (
                   <div className="space-y-2.5">
                     {queues.map((q) => (
                       <div
                         key={q.queueId}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-xs"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#f8faf9] p-4 text-xs"
                       >
                         <div>
-                          <p className="font-semibold text-white text-sm">
+                          <p className="font-semibold text-slate-900 text-sm">
                             {q.facilityName} — {q.serviceName}
                           </p>
-                          <p className="text-slate-400">
+                          <p className="text-slate-600">
                             {q.facilityCity} · Serving: #{q.currentTokenNumber} · Waiting:{' '}
                             {q.waitingCount} · Completed: {q.completedCount}
                           </p>
                         </div>
-                        <span className="rounded-full bg-slate-800 px-3 py-1 font-medium text-sky-300">
-                          {q.status}
-                        </span>
+                        <StatusBadge status={q.status} />
                       </div>
                     ))}
                   </div>
@@ -436,35 +576,35 @@ export function AdminFacilitiesPage() {
             )}
 
             {tab === 'audit' && (
-              <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6 space-y-4">
+              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-lg font-semibold text-white">Immutable Audit Logs</h2>
+                  <h2 className="text-lg font-bold text-slate-900">Immutable Audit Logs</h2>
                   <input
                     type="text"
                     value={auditActionFilter}
                     onChange={(e) => setAuditActionFilter(e.target.value)}
                     placeholder="Filter by action (e.g. FACILITY_APPROVED)..."
-                    className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white min-w-[260px]"
+                    className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 min-w-[260px]"
                   />
                 </div>
                 {auditLogs.length === 0 ? (
-                  <p className="text-sm text-slate-400">No audit logs found.</p>
+                  <p className="text-sm text-slate-500">No audit logs matched.</p>
                 ) : (
                   <div className="space-y-2">
                     {auditLogs.map((log) => (
                       <div
                         key={log.id}
-                        className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs"
+                        className="rounded-xl border border-slate-200 bg-[#f8faf9] p-3 text-xs"
                       >
-                        <div className="flex justify-between">
-                          <span className="font-semibold text-sky-300">{log.action}</span>
+                        <div className="flex flex-wrap justify-between gap-2">
+                          <span className="font-bold text-teal-800">{log.action}</span>
                           <span className="text-slate-500">
                             {new Date(log.createdAt).toLocaleString()}
                           </span>
                         </div>
-                        <p className="mt-1 text-slate-300">
-                          Actor: {log.actorName ?? 'System'} ({log.actorRole ?? '—'}) · Entity:{' '}
-                          {log.entityType} {log.entityId ?? ''}
+                        <p className="mt-1 text-slate-600">
+                          Actor: {log.actorName ?? 'System'} ({log.actorRole ?? 'N/A'}) · Entity:{' '}
+                          {log.entityType}
                         </p>
                       </div>
                     ))}
@@ -475,15 +615,6 @@ export function AdminFacilitiesPage() {
           </>
         )}
       </div>
-    </main>
-  );
-}
-
-function StatCard({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
-      <p className="text-xs text-slate-400">{label}</p>
-      <p className="mt-1 text-2xl font-bold text-white">{value}</p>
-    </div>
+    </PortalLayout>
   );
 }

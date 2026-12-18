@@ -22,13 +22,13 @@ export default defineConfig({
     {
       command: 'npm --prefix backend exec -- tsx tests/e2e/localE2eServer.ts',
       url: 'http://127.0.0.1:3001/health',
-      reuseExistingServer: false,
+      reuseExistingServer: true,
       timeout: 30_000,
     },
     {
       command: 'npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort',
       url: 'http://127.0.0.1:5173',
-      reuseExistingServer: false,
+      reuseExistingServer: true,
       timeout: 30_000,
       env: {
         VITE_API_BASE_URL: 'http://127.0.0.1:3001',

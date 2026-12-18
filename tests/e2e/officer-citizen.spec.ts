@@ -78,7 +78,7 @@ test.describe('Officer Queue Operations, Citizen Booking, ETA, Weather, and Edge
     await page.getByRole('button', { name: 'Call Next Token' }).click();
     await expect(page.getByText('Called next token.')).toBeVisible();
     await page.getByRole('button', { name: 'Complete Service' }).click();
-    await expect(page.getByText(/completed/i)).toBeVisible();
+    await expect(page.getByText('Token completed.')).toBeVisible();
 
     // Token #2: Mark Arrive -> Start Service -> Mark No-Show
     await page.getByRole('button', { name: 'Arrive', exact: true }).click();
@@ -86,7 +86,7 @@ test.describe('Officer Queue Operations, Citizen Booking, ETA, Weather, and Edge
     await page.getByRole('button', { name: 'Start', exact: true }).click();
     await expect(page.getByText('Serving token #2.')).toBeVisible();
     await page.getByRole('button', { name: 'Mark No-Show' }).click();
-    await expect(page.getByText(/no-show/i)).toBeVisible();
+    await expect(page.getByText('Token marked as no-show.')).toBeVisible();
   });
 
   test('citizen cancels eligible token, verifies capacity exhaustion, weather fallback, and API error handling', async ({
@@ -106,11 +106,12 @@ test.describe('Officer Queue Operations, Citizen Booking, ETA, Weather, and Edge
     await page.goto('/citizen/tokens');
     await page.getByRole('button', { name: /Token #1/i }).click();
     await expect(page.getByText('Winter Arrival Intelligence')).toBeVisible();
-    await expect(page.getByText(/Weather.*unavailable/i)).toBeVisible();
+    await expect(page.getByText(/Weather.*unavailable/i).first()).toBeVisible();
     await setWeatherFailMode(false);
 
     // Cancel eligible BOOKED token
     await page.getByRole('button', { name: 'Cancel Token' }).click();
+    await page.getByRole('button', { name: 'Yes, Cancel Token' }).click();
     await expect(page.getByText('Token #1 has been cancelled.')).toBeVisible();
     await logoutViaUi(page);
 
@@ -129,6 +130,6 @@ test.describe('Officer Queue Operations, Citizen Booking, ETA, Weather, and Edge
     // 3. API / network failure edge case on /citizen/tokens
     await page.route(`${E2E_API_BASE}/api/citizen/tokens`, (route) => route.abort('failed'));
     await page.goto('/citizen/tokens');
-    await expect(page.locator('.text-rose-300')).toBeVisible();
+    await expect(page.getByRole('alert')).toBeVisible();
   });
 });

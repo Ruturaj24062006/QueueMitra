@@ -1,7 +1,31 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Play, Pause, Square, Megaphone, RefreshCw, ArrowLeft } from 'lucide-react';
-import { NotificationBell } from '../../components/notifications/NotificationBell';
+import {
+  ArrowLeft,
+  Megaphone,
+  Pause,
+  Play,
+  RefreshCw,
+  UserPlus,
+  XCircle,
+} from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { useAuth } from '../../context/AuthContext';
+import { useDemo } from '../../context/DemoContext';
+import { PortalLayout } from '../../layouts/PortalLayout';
+import {
+  ErrorState,
+  LoadingSkeleton,
+  StatCard,
+  WeatherAdvisoryBanner,
+} from '../../components/ui/SharedUI';
 import { facilityService } from '../../services/facilityService';
 import { queueService } from '../../services/queueService';
 import type { ArrivalRecommendation, TokenEta } from '../../services/citizenService';
@@ -9,22 +33,41 @@ import type { Facility, FacilityServiceItem } from '../../types/facility';
 import type { QueueDashboardData, TokenRecord } from '../../types/queue';
 
 export function OfficerQueuePage() {
+  const { isDemoMode } = useAuth();
+  const {
+    state: demoState,
+    callNextDemo,
+    updateTokenStatusDemo,
+    setQueueStatusDemo,
+    bookTokenDemo,
+  } = useDemo();
+
   const [facilities, setFacilities] = useState<Facility[]>([]);
   const [selectedFacilityId, setSelectedFacilityId] = useState('');
   const [services, setServices] = useState<FacilityServiceItem[]>([]);
   const [selectedServiceId, setSelectedServiceId] = useState('');
-
   const [dashboard, setDashboard] = useState<QueueDashboardData | null>(null);
+  const [tokens, setTokens] = useState<TokenRecord[]>([]);
   const [queueEta, setQueueEta] = useState<TokenEta | null>(null);
   const [arrivalOverview, setArrivalOverview] = useState<ArrivalRecommendation | null>(null);
-  const [tokens, setTokens] = useState<TokenRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [actionBusy, setActionBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [walkInName, setWalkInName] = useState('');
 
   useEffect(() => {
-    void (async () => {
-      setLoading(true);
+    async function init() {
+      if (isDemoMode) {
+        const approved = demoState.facilities.filter((f) => f.approvalStatus === 'APPROVED');
+        setFacilities(approved);
+        if (approved.length > 0 && !selectedFacilityId) {
+          setSelectedFacilityId(approved[0].id);
+        }
+        setLoading(false);
+        return;
+      }
+
       try {
         const list = await facilityService.listOfficerFacilities();
         const approved = list.filter((f) => f.approvalStatus === 'APPROVED');
@@ -37,8 +80,9 @@ export function OfficerQueuePage() {
       } finally {
         setLoading(false);
       }
-    })();
-  }, []);
+    }
+    void init();
+  }, [isDemoMode, demoState.facilities, selectedFacilityId]);
 
   useEffect(() => {
     if (!selectedFacilityId) {
@@ -47,59 +91,128 @@ export function OfficerQueuePage() {
       return;
     }
 
-    void (async () => {
-      try {
-        const svcList = await facilityService.listFacilityServices(selectedFacilityId);
-        const active = svcList.filter((s) => s.isActive);
-        setServices(active);
-        setSelectedServiceId(active.length > 0 ? active[0].id : '');
-      } catch {
-        setError('Unable to load services for this facility.');
+    if (isDemoMode) {
+      const active = demoState.services.filter(
+        (s) => s.facilityId === selectedFacilityId && s.isActive
+      );
+      setServices(active);
+      if (active.length > 0 && !active.some((s) => s.id === selectedServiceId)) {
+        setSelectedServiceId(active[0].id);
       }
-    })();
-  }, [selectedFacilityId]);
+      return;
+    }
+
+    async function loadSvcs() {
+      try {
+        const list = await facilityService.listFacilityServices(selectedFacilityId);
+        const active = list.filter((s) => s.isActive);
+        setServices(active);
+        setSelectedServiceId(active[0]?.id ?? '');
+      } catch {
+        setError('Unable to load services for selected facility.');
+      }
+    }
+    void loadSvcs();
+  }, [selectedFacilityId, isDemoMode, demoState.services, selectedServiceId]);
 
   const refreshQueue = useCallback(async () => {
     if (!selectedServiceId) {
       setDashboard(null);
-      setTokens([]);
+      setQueueEta(null);
+      setArrivalOverview(null);
       return;
     }
 
+    if (isDemoMode) {
+      const q = demoState.queues[selectedServiceId];
+      if (!q) {
+        setDashboard(null);
+        return;
+      }
+      const qTokens = demoState.tokens.filter((t) => t.queueId === q.queueId);
+      const serving = qTokens.find((t) => t.status === 'SERVING') ?? null;
+      const waiting = qTokens.filter((t) => t.status === 'BOOKED' || t.status === 'ARRIVED');
+      const completed = qTokens.filter((t) => t.status === 'COMPLETED').length;
+      const noShow = qTokens.filter((t) => t.status === 'NO_SHOW').length;
+      const toTokenRecord = (t: (typeof qTokens)[number]): TokenRecord => ({
+        id: t.id,
+        queueId: q.queueId,
+        facilityId: t.facilityId,
+        serviceId: t.serviceId,
+        citizenUserId: t.citizenUserId,
+        citizenName: t.citizenName,
+        tokenNumber: t.tokenNumber,
+        status: t.status,
+        bookedAt: t.bookedAt,
+        arrivedAt: t.arrivedAt,
+        servingAt: t.servingAt,
+        completedAt: t.completedAt,
+      });
+      setTokens(qTokens.map(toTokenRecord));
+      setDashboard({
+        queue: {
+          id: q.queueId,
+          serviceId: selectedServiceId,
+          queueDate: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(
+            new Date()
+          ),
+          status: q.status,
+          currentTokenNumber: q.currentTokenNumber,
+          nextTokenNumber: q.nextTokenNumber,
+        },
+        summary: {
+          status: q.status,
+          totalTokens: qTokens.length,
+          completedTokens: completed,
+          waitingTokens: waiting.length,
+          noShowCount: noShow,
+          cancelledCount: qTokens.filter((t) => t.status === 'CANCELLED').length,
+          currentTokenNumber: q.currentTokenNumber,
+          currentlyServingToken: serving ? toTokenRecord(serving) : null,
+          nextEligibleToken: waiting[0] ? toTokenRecord(waiting[0]) : null,
+        },
+      });
+      return;
+    }
+
+    setError(null);
     try {
       const data = await queueService.getTodayQueue(selectedServiceId);
       setDashboard(data);
-      if (data.queue) {
-        const [list, overview] = await Promise.all([
-          queueService.listTokens(data.queue.id),
-          queueService.getArrivalOverview(data.queue.id),
-        ]);
-        setTokens(list);
-        setArrivalOverview(overview);
-        setQueueEta(overview.queueEta);
+      if (data.queue?.id) {
+        try {
+          const [tokenList, eta, overview] = await Promise.all([
+            queueService.listTokens(data.queue.id),
+            queueService.getQueueEta(data.queue.id),
+            queueService.getArrivalOverview(data.queue.id),
+          ]);
+          setTokens(tokenList);
+          setQueueEta(eta);
+          setArrivalOverview(overview);
+        } catch {
+          setQueueEta(null);
+          setArrivalOverview(null);
+        }
       } else {
         setTokens([]);
-        setArrivalOverview(null);
         setQueueEta(null);
+        setArrivalOverview(null);
       }
     } catch {
-      setError('Failed to refresh queue status.');
+      setError('Unable to load today queue state.');
     }
-  }, [selectedServiceId]);
+  }, [selectedServiceId, isDemoMode, demoState.queues, demoState.tokens]);
 
   useEffect(() => {
     void refreshQueue();
-    const timer = setInterval(() => {
-      void refreshQueue();
-    }, 10_000);
-    return () => clearInterval(timer);
   }, [refreshQueue]);
 
-  async function runAction(action: () => Promise<void>, successMsg: string) {
+  async function runAction(fn: () => Promise<void>, successMsg: string) {
+    setActionBusy(true);
     setError(null);
     setMessage(null);
     try {
-      await action();
+      await fn();
       setMessage(successMsg);
       await refreshQueue();
     } catch (err: unknown) {
@@ -110,8 +223,23 @@ export function OfficerQueuePage() {
         typeof (err as { response?: { data?: { message?: string } } }).response?.data?.message ===
           'string'
           ? (err as { response: { data: { message: string } } }).response.data.message
-          : 'Operation failed.';
+          : 'Queue operation failed.';
       setError(msg);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  function handleDemoWalkIn() {
+    if (!selectedServiceId) return;
+    if (isDemoMode) {
+      const t = bookTokenDemo(selectedServiceId);
+      setWalkInName('');
+      setMessage(`Walk-in Token #${t.tokenNumber} issued (Demo).`);
+    } else {
+      setMessage(
+        'In live API mode, citizens book tokens via /facilities or their own Citizen account.'
+      );
     }
   }
 
@@ -119,41 +247,47 @@ export function OfficerQueuePage() {
   const summary = dashboard?.summary ?? null;
   const waitingTokens = tokens.filter((t) => t.status === 'BOOKED' || t.status === 'ARRIVED');
 
+  const chartData = summary
+    ? [
+        { name: 'Waiting', count: summary.waitingTokens },
+        { name: 'Serving', count: summary.currentlyServingToken ? 1 : 0 },
+        { name: 'Completed', count: summary.completedTokens },
+        { name: 'No-Show', count: summary.noShowCount },
+      ]
+    : [];
+
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 p-6">
-      <div className="mx-auto max-w-6xl space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
-          <div>
-            <Link
-              to="/officer"
-              className="inline-flex items-center gap-1 text-xs text-sky-400 hover:underline"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Facilities
-            </Link>
-            <h1 className="mt-1 text-2xl font-bold text-white">Officer Queue Dashboard</h1>
-          </div>
+    <PortalLayout
+      title="Officer Queue Dashboard"
+      subtitle="Manage live queue progression, call next citizens, and monitor winter arrival readiness"
+    >
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link
+            to="/officer"
+            className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-teal-700 hover:underline"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to Facilities
+          </Link>
 
-          <div className="flex items-center gap-3">
-            <NotificationBell />
-            <button
-              type="button"
-              onClick={() => void refreshQueue()}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-200 hover:bg-slate-800"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Refresh
-            </button>
-          </div>
-        </header>
+          <button
+            type="button"
+            onClick={() => void refreshQueue()}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Refresh
+          </button>
+        </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div>
-            <label className="block text-xs font-medium text-slate-400">Approved Facility</label>
+            <label className="block text-xs font-semibold text-slate-600">Approved Facility</label>
             <select
               value={selectedFacilityId}
               onChange={(e) => setSelectedFacilityId(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+              className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
             >
               {facilities.length === 0 && <option value="">No approved facilities</option>}
               {facilities.map((f) => (
@@ -164,11 +298,11 @@ export function OfficerQueuePage() {
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-400">Active Service</label>
+            <label className="block text-xs font-semibold text-slate-600">Active Service</label>
             <select
               value={selectedServiceId}
               onChange={(e) => setSelectedServiceId(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+              className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
             >
               {services.length === 0 && <option value="">No active services</option>}
               {services.map((s) => (
@@ -180,33 +314,36 @@ export function OfficerQueuePage() {
           </div>
         </div>
 
-        {error && (
-          <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-300">
-            {error}
-          </div>
-        )}
+        {error && <ErrorState message={error} onRetry={() => void refreshQueue()} />}
         {message && (
-          <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-300">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
             {message}
           </div>
         )}
 
         {loading ? (
-          <p className="text-sm text-slate-400">Loading queue dashboard...</p>
+          <LoadingSkeleton rows={3} />
         ) : !selectedServiceId ? (
-          <p className="text-sm text-slate-400">Select an approved facility and active service.</p>
+          <p className="text-sm text-slate-500">Select an approved facility and active service.</p>
         ) : !queue ? (
-          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-8 text-center">
-            <p className="text-slate-300">No queue opened yet for today.</p>
+          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+            <p className="text-slate-700 font-medium">No queue opened yet for today.</p>
             <button
               type="button"
+              disabled={actionBusy}
               onClick={() =>
                 void runAction(
-                  () => queueService.openTodayQueue(selectedServiceId).then(() => undefined),
+                  async () => {
+                    if (isDemoMode) {
+                      setQueueStatusDemo(selectedServiceId, 'OPEN');
+                    } else {
+                      await queueService.openTodayQueue(selectedServiceId);
+                    }
+                  },
                   "Today's queue is now open."
                 )
               }
-              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-sky-500 px-5 py-2.5 text-sm font-medium text-slate-950 hover:bg-sky-400"
+              className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800"
             >
               <Play className="h-4 w-4" />
               Open Today&apos;s Queue
@@ -214,15 +351,15 @@ export function OfficerQueuePage() {
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-6">
-              <SummaryCard label="Status" value={queue.status} />
-              <SummaryCard label="Current Token" value={`#${queue.currentTokenNumber}`} />
-              <SummaryCard label="Waiting" value={String(summary?.waitingTokens ?? 0)} />
-              <SummaryCard
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+              <StatCard label="Status" value={queue.status} />
+              <StatCard label="Current Token" value={`#${queue.currentTokenNumber}`} />
+              <StatCard label="Waiting" value={summary?.waitingTokens ?? 0} accent="amber" />
+              <StatCard
                 label="Avg Duration"
-                value={queueEta ? `${queueEta.averageServiceMinutes}m` : '—'}
+                value={queueEta ? `${queueEta.averageServiceMinutes}m` : '10m'}
               />
-              <SummaryCard
+              <StatCard
                 label="Next Token Wait"
                 value={
                   queueEta?.estimatedWaitRangeMinutes
@@ -230,30 +367,18 @@ export function OfficerQueuePage() {
                     : '—'
                 }
               />
-              <SummaryCard label="Completed" value={String(summary?.completedTokens ?? 0)} />
+              <StatCard label="Completed" value={summary?.completedTokens ?? 0} accent="emerald" />
             </div>
 
             {arrivalOverview && (
-              <div className="rounded-xl border border-slate-800 bg-slate-900 p-4 text-xs flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <span className="font-semibold text-sky-300">Facility Weather: </span>
-                  {arrivalOverview.weatherAvailable && arrivalOverview.weather ? (
-                    <span className="text-slate-200">
-                      {arrivalOverview.weather.condition}
-                      {arrivalOverview.weather.apparentTemperatureC !== null &&
-                        ` (${arrivalOverview.weather.apparentTemperatureC}°C feels-like)`}
-                      {arrivalOverview.advisory ? ` — ${arrivalOverview.advisory}` : ''}
-                    </span>
-                  ) : (
-                    <span className="text-slate-400">Weather data temporarily unavailable.</span>
-                  )}
-                </div>
-                {arrivalOverview.lastWeatherUpdatedAt && (
-                  <span className="text-slate-500">
-                    Updated: {new Date(arrivalOverview.lastWeatherUpdatedAt).toLocaleTimeString()}
-                  </span>
-                )}
-              </div>
+              <WeatherAdvisoryBanner
+                weatherAvailable={arrivalOverview.weatherAvailable}
+                condition={arrivalOverview.weather?.condition}
+                apparentTempC={arrivalOverview.weather?.apparentTemperatureC}
+                visibilityMeters={arrivalOverview.weather?.visibilityMeters}
+                advisory={arrivalOverview.advisory}
+                fallbackReason={arrivalOverview.reason}
+              />
             )}
 
             <div className="flex flex-wrap gap-3">
@@ -261,28 +386,34 @@ export function OfficerQueuePage() {
                 <>
                   <button
                     type="button"
+                    disabled={actionBusy}
                     onClick={() =>
                       void runAction(async () => {
-                        const res = await queueService.callNext(queue.id);
-                        if (!res.calledToken) {
-                          setMessage('No waiting tokens in queue.');
+                        if (isDemoMode) {
+                          callNextDemo(selectedServiceId);
+                        } else {
+                          await queueService.callNext(queue.id);
                         }
                       }, 'Called next token.')
                     }
-                    className="inline-flex items-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-sm font-medium text-slate-950 hover:bg-sky-400"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-teal-700 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
                   >
                     <Megaphone className="h-4 w-4" />
                     Call Next Token
                   </button>
                   <button
                     type="button"
+                    disabled={actionBusy}
                     onClick={() =>
                       void runAction(
-                        () => queueService.pauseQueue(queue.id).then(() => undefined),
+                        async () => {
+                          if (isDemoMode) setQueueStatusDemo(selectedServiceId, 'PAUSED');
+                          else await queueService.pauseQueue(queue.id);
+                        },
                         'Queue paused.'
                       )
                     }
-                    className="inline-flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm text-amber-300"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100"
                   >
                     <Pause className="h-4 w-4" />
                     Pause Queue
@@ -292,13 +423,17 @@ export function OfficerQueuePage() {
               {queue.status === 'PAUSED' && (
                 <button
                   type="button"
+                  disabled={actionBusy}
                   onClick={() =>
                     void runAction(
-                      () => queueService.resumeQueue(queue.id).then(() => undefined),
+                      async () => {
+                        if (isDemoMode) setQueueStatusDemo(selectedServiceId, 'OPEN');
+                        else await queueService.resumeQueue(queue.id);
+                      },
                       'Queue resumed.'
                     )
                   }
-                  className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-medium text-slate-950"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
                 >
                   <Play className="h-4 w-4" />
                   Resume Queue
@@ -307,89 +442,121 @@ export function OfficerQueuePage() {
               {queue.status !== 'CLOSED' && (
                 <button
                   type="button"
+                  disabled={actionBusy}
                   onClick={() => {
                     if (window.confirm('Close this queue for today? Closed queues cannot be resumed.')) {
                       void runAction(
-                        () => queueService.closeQueue(queue.id).then(() => undefined),
+                        async () => {
+                          if (isDemoMode) setQueueStatusDemo(selectedServiceId, 'CLOSED');
+                          else await queueService.closeQueue(queue.id);
+                        },
                         'Queue closed.'
                       );
                     }
                   }}
-                  className="inline-flex items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-sm text-rose-300"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-100"
                 >
-                  <Square className="h-4 w-4" />
+                  <XCircle className="h-4 w-4" />
                   Close Queue
                 </button>
               )}
             </div>
 
             <div className="grid gap-6 lg:grid-cols-2">
-              <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-                <h2 className="text-lg font-semibold text-white">Currently Serving</h2>
-                {!summary?.currentlyServingToken ? (
-                  <p className="mt-3 text-sm text-slate-400">No token is currently being served.</p>
-                ) : (
-                  <div className="mt-4 rounded-xl border border-sky-500/40 bg-sky-500/10 p-4">
-                    <p className="text-2xl font-bold text-white">
-                      Token #{summary.currentlyServingToken.tokenNumber}
-                    </p>
-                    <p className="text-xs text-slate-300">
-                      {summary.currentlyServingToken.citizenName ?? 'Citizen'}
-                    </p>
-                    <div className="mt-4 flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void runAction(
-                            () =>
-                              queueService
-                                .completeToken(queue.id, summary.currentlyServingToken!.id)
-                                .then(() => undefined),
-                            'Token service completed.'
-                          )
-                        }
-                        className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-medium text-slate-950"
-                      >
-                        Complete Service
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (window.confirm('Mark this token as NO_SHOW?')) {
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+                <h2 className="text-base font-bold text-slate-900">Currently Serving</h2>
+                {summary?.currentlyServingToken ? (
+                  <div className="rounded-xl border border-teal-200 bg-teal-50 p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-2xl font-bold text-teal-800">
+                          Token #{summary.currentlyServingToken.tokenNumber}
+                        </p>
+                        <p className="text-xs text-slate-600">
+                          {summary.currentlyServingToken.citizenName ?? 'Citizen'}
+                        </p>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
                             void runAction(
-                              () =>
-                                queueService
-                                  .noShowToken(queue.id, summary.currentlyServingToken!.id)
-                                  .then(() => undefined),
-                              'Token marked as no-show.'
-                            );
+                              async () => {
+                                const tid = summary.currentlyServingToken!.id;
+                                if (isDemoMode) updateTokenStatusDemo(tid, 'COMPLETED');
+                                else await queueService.completeToken(queue.id, tid);
+                              },
+                              'Token completed.'
+                            )
                           }
-                        }}
-                        className="rounded-lg border border-rose-500/40 px-3 py-1.5 text-xs text-rose-300"
-                      >
-                        Mark No-Show
-                      </button>
+                          className="min-h-[44px] rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                        >
+                          Complete Service
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm('Mark this token as NO_SHOW?')) {
+                              void runAction(
+                                async () => {
+                                  const tid = summary.currentlyServingToken!.id;
+                                  if (isDemoMode) updateTokenStatusDemo(tid, 'NO_SHOW');
+                                  else await queueService.noShowToken(queue.id, tid);
+                                },
+                                'Token marked as no-show.'
+                              );
+                            }
+                          }}
+                          className="min-h-[44px] rounded-xl border border-rose-300 bg-white px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                        >
+                          Mark No-Show
+                        </button>
+                      </div>
                     </div>
                   </div>
+                ) : (
+                  <p className="text-sm text-slate-500">No token is currently being served.</p>
                 )}
+
+                {/* Assisted Walk-in Section */}
+                <div className="border-t border-slate-100 pt-4 space-y-2">
+                  <h3 className="text-sm font-bold text-slate-900">Assisted Walk-In Token</h3>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={walkInName}
+                      onChange={(e) => setWalkInName(e.target.value)}
+                      placeholder="Citizen name (optional in Demo)"
+                      className="min-h-[44px] flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleDemoWalkIn}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-teal-700 bg-white px-3.5 py-2 text-xs font-semibold text-teal-700 hover:bg-teal-50"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      Issue Walk-in
+                    </button>
+                  </div>
+                </div>
               </section>
 
-              <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-                <h2 className="text-lg font-semibold text-white">
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+                <h2 className="text-base font-bold text-slate-900">
                   Waiting Tokens ({waitingTokens.length})
                 </h2>
                 {waitingTokens.length === 0 ? (
-                  <p className="mt-3 text-sm text-slate-400">No waiting tokens.</p>
+                  <p className="text-sm text-slate-500">No waiting tokens.</p>
                 ) : (
-                  <div className="mt-3 space-y-2">
+                  <div className="space-y-2">
                     {waitingTokens.map((token) => (
                       <div
                         key={token.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#f8faf9] p-3 text-xs"
                       >
                         <div>
-                          <span className="font-semibold text-white">#{token.tokenNumber}</span>{' '}
-                          <span className="text-slate-400">
+                          <span className="font-bold text-slate-900">#{token.tokenNumber}</span>{' '}
+                          <span className="text-slate-600">
                             · {token.citizenName ?? 'Citizen'} ({token.status})
                           </span>
                         </div>
@@ -399,12 +566,14 @@ export function OfficerQueuePage() {
                               type="button"
                               onClick={() =>
                                 void runAction(
-                                  () =>
-                                    queueService.arriveToken(queue.id, token.id).then(() => undefined),
+                                  async () => {
+                                    if (isDemoMode) updateTokenStatusDemo(token.id, 'ARRIVED');
+                                    else await queueService.arriveToken(queue.id, token.id);
+                                  },
                                   `Token #${token.tokenNumber} marked arrived.`
                                 )
                               }
-                              className="rounded border border-sky-500/40 px-2 py-1 text-sky-300"
+                              className="min-h-[36px] rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-1 font-semibold text-sky-800"
                             >
                               Arrive
                             </button>
@@ -413,12 +582,14 @@ export function OfficerQueuePage() {
                             type="button"
                             onClick={() =>
                               void runAction(
-                                () =>
-                                  queueService.startToken(queue.id, token.id).then(() => undefined),
+                                async () => {
+                                  if (isDemoMode) updateTokenStatusDemo(token.id, 'SERVING');
+                                  else await queueService.startToken(queue.id, token.id);
+                                },
                                 `Serving token #${token.tokenNumber}.`
                               )
                             }
-                            className="rounded bg-emerald-500 px-2 py-1 font-medium text-slate-950"
+                            className="min-h-[36px] rounded-lg bg-emerald-600 px-2.5 py-1 font-semibold text-white"
                           >
                             Start
                           </button>
@@ -427,15 +598,15 @@ export function OfficerQueuePage() {
                             onClick={() => {
                               if (window.confirm(`Mark token #${token.tokenNumber} as NO_SHOW?`)) {
                                 void runAction(
-                                  () =>
-                                    queueService
-                                      .noShowToken(queue.id, token.id)
-                                      .then(() => undefined),
+                                  async () => {
+                                    if (isDemoMode) updateTokenStatusDemo(token.id, 'NO_SHOW');
+                                    else await queueService.noShowToken(queue.id, token.id);
+                                  },
                                   `Token #${token.tokenNumber} marked no-show.`
                                 );
                               }
                             }}
-                            className="rounded border border-rose-500/40 px-2 py-1 text-rose-300"
+                            className="min-h-[36px] rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1 font-semibold text-rose-700"
                           >
                             No-Show
                           </button>
@@ -446,18 +617,24 @@ export function OfficerQueuePage() {
                 )}
               </section>
             </div>
+
+            {/* Queue Analytics Chart */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+              <h2 className="text-base font-bold text-slate-900">Today&apos;s Queue Analytics</h2>
+              <div className="h-52 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={chartData}>
+                    <XAxis dataKey="name" stroke="#475569" fontSize={12} />
+                    <YAxis allowDecimals={false} stroke="#475569" fontSize={12} />
+                    <Tooltip />
+                    <Bar dataKey="count" fill="#0f766e" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </section>
           </>
         )}
       </div>
-    </main>
-  );
-}
-
-function SummaryCard({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
-      <p className="text-xs text-slate-400">{label}</p>
-      <p className="mt-1 text-xl font-bold text-white">{value}</p>
-    </div>
+    </PortalLayout>
   );
 }
