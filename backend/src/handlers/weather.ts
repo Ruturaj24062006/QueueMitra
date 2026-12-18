@@ -124,6 +124,8 @@ export async function handler(
                 weatherCode: weather?.weatherCode ?? null,
                 visibilityMeters: weather?.visibilityMeters ?? null,
               }),
+              estimatedWaitMinMinutes:
+                recommendation.queueEta.estimatedWaitRangeMinutes?.min ?? null,
               provider: deps.travelTimeProvider,
             })
           : null;

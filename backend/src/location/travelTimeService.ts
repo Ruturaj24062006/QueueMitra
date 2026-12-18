@@ -1,3 +1,6 @@
+import { CalculateRouteCommand, LocationClient } from '@aws-sdk/client-location';
+import { formatTimeIST } from '../algorithms/eta.js';
+
 export interface GeoCoordinates {
   latitude: number;
   longitude: number;
@@ -16,6 +19,7 @@ export interface WinterTravelAdjustment {
   adjustedTravelMinutes: number;
   fogBufferApplied: boolean;
   provider: 'amazon-location' | 'haversine-fallback';
+  leaveByTimeIST?: string | null;
 }
 
 export interface TravelTimeProvider {
@@ -111,25 +115,59 @@ export class AmazonLocationTravelProvider implements TravelTimeProvider {
   }
 }
 
+export function createDefaultTravelTimeProvider(
+  calculatorName = process.env.LOCATION_ROUTE_CALCULATOR_NAME?.trim(),
+  region = process.env.AWS_REGION ?? 'ap-south-1'
+): TravelTimeProvider {
+  if (!calculatorName) {
+    return new HaversineTravelProvider();
+  }
+  const sdkClient = new LocationClient({ region, maxAttempts: 2 });
+  return new AmazonLocationTravelProvider(calculatorName, {
+    calculateRoute: (params) => sdkClient.send(new CalculateRouteCommand(params)),
+  });
+}
+
+export function computeLeaveByTimeIST(
+  estimatedWaitMinMinutes: number | null | undefined,
+  adjustedTravelMinutes: number,
+  now: Date = new Date()
+): string | null {
+  if (typeof estimatedWaitMinMinutes !== 'number' || !Number.isFinite(estimatedWaitMinMinutes)) {
+    return null;
+  }
+  const leaveInMinutes = Math.max(0, estimatedWaitMinMinutes - adjustedTravelMinutes);
+  return formatTimeIST(new Date(now.getTime() + leaveInMinutes * 60_000));
+}
+
 export async function calculateWinterTravelAdjustment(params: {
   origin: GeoCoordinates;
   destination: GeoCoordinates;
   isFoggy: boolean;
   provider?: TravelTimeProvider;
+  estimatedWaitMinMinutes?: number | null;
+  now?: Date;
 }): Promise<WinterTravelAdjustment> {
-  const provider = params.provider ?? new HaversineTravelProvider();
+  const provider = params.provider ?? createDefaultTravelTimeProvider();
   const base = await provider.estimateTravelTime(params.origin, params.destination);
 
   const fogBufferMinutes = params.isFoggy
     ? Math.max(1, Math.ceil(base.durationMinutes * FOG_TRAVEL_BUFFER_RATIO))
     : 0;
+  const adjustedTravelMinutes = base.durationMinutes + fogBufferMinutes;
+  const leaveByTimeIST = computeLeaveByTimeIST(
+    params.estimatedWaitMinMinutes,
+    adjustedTravelMinutes,
+    params.now
+  );
 
   return {
     distanceKm: base.distanceKm,
     baseTravelMinutes: base.durationMinutes,
     fogBufferMinutes,
-    adjustedTravelMinutes: base.durationMinutes + fogBufferMinutes,
+    adjustedTravelMinutes,
     fogBufferApplied: params.isFoggy,
     provider: base.provider,
+    ...(leaveByTimeIST !== null ? { leaveByTimeIST } : {}),
   };
 }

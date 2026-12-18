@@ -1,5 +1,6 @@
 import * as path from 'path';
 import * as cdk from 'aws-cdk-lib';
+import * as amplify from 'aws-cdk-lib/aws-amplify';
 import * as apigwv2 from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpUserPoolAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
@@ -10,6 +11,7 @@ import * as targets from 'aws-cdk-lib/aws-events-targets';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
+import * as location from 'aws-cdk-lib/aws-location';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as rds from 'aws-cdk-lib/aws-rds';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
@@ -29,6 +31,8 @@ export class QueueMitraStack extends cdk.Stack {
   public readonly rdsSecurityGroup: ec2.SecurityGroup;
   public readonly secretsManagerEndpointSecurityGroup: ec2.SecurityGroup;
   public readonly secretsManagerVpcEndpoint: ec2.InterfaceVpcEndpoint;
+  public readonly cognitoIdpEndpointSecurityGroup: ec2.SecurityGroup;
+  public readonly cognitoIdpVpcEndpoint: ec2.InterfaceVpcEndpoint;
   public readonly databaseLambdaVpcConfig: {
     vpc: ec2.IVpc;
     vpcSubnets: ec2.SubnetSelection;
@@ -51,6 +55,8 @@ export class QueueMitraStack extends cdk.Stack {
   public readonly noShowGraceStateMachine: sfn.StateMachine;
   public readonly eventBus: events.EventBus;
   public readonly notificationsTopic: sns.Topic;
+  public readonly routeCalculator: location.CfnRouteCalculator;
+  public readonly amplifyApp: amplify.CfnApp;
 
   constructor(scope: Construct, id: string, props?: QueueMitraStackProps) {
     super(scope, id, props);
@@ -126,6 +132,39 @@ export class QueueMitraStack extends cdk.Stack {
           subnetType: ec2.SubnetType.PRIVATE_ISOLATED,
         },
         securityGroups: [this.secretsManagerEndpointSecurityGroup],
+        privateDnsEnabled: true,
+        open: false,
+      }
+    );
+
+    // Cognito IDP Interface VPC Endpoint (allows AccountFunction in PRIVATE_ISOLATED subnets to call Cognito User Pool APIs without NAT)
+    this.cognitoIdpEndpointSecurityGroup = new ec2.SecurityGroup(
+      this,
+      'CognitoIdpEndpointSecurityGroup',
+      {
+        vpc: this.vpc,
+        securityGroupName: `queuemitra-${envName}-cognito-idp-vpce-sg`,
+        description: 'Security group for Cognito IDP Interface VPC Endpoint',
+        allowAllOutbound: false,
+      }
+    );
+
+    this.cognitoIdpEndpointSecurityGroup.addIngressRule(
+      this.lambdaSecurityGroup,
+      ec2.Port.tcp(443),
+      'Allow HTTPS (443) to Cognito IDP endpoint from backend Lambda security group only'
+    );
+
+    this.cognitoIdpVpcEndpoint = new ec2.InterfaceVpcEndpoint(
+      this,
+      'CognitoIdpVpcEndpoint',
+      {
+        vpc: this.vpc,
+        service: new ec2.InterfaceVpcEndpointAwsService('cognito-idp'),
+        subnets: {
+          subnetType: ec2.SubnetType.PRIVATE_ISOLATED,
+        },
+        securityGroups: [this.cognitoIdpEndpointSecurityGroup],
         privateDnsEnabled: true,
         open: false,
       }
@@ -211,6 +250,9 @@ export class QueueMitraStack extends cdk.Stack {
       },
       generateSecret: false,
       preventUserExistenceErrors: true,
+      accessTokenValidity: cdk.Duration.hours(1),
+      idTokenValidity: cdk.Duration.hours(1),
+      refreshTokenValidity: cdk.Duration.days(30),
     });
 
     new cognito.CfnUserPoolGroup(this, 'AdminGroup', {
@@ -371,7 +413,12 @@ export class QueueMitraStack extends cdk.Stack {
       removalPolicy: isProd ? cdk.RemovalPolicy.RETAIN : cdk.RemovalPolicy.DESTROY,
     });
 
-    const createApiLambda = (idPrefix: string, nameSuffix: string, entryRelativePath: string) => {
+    const createApiLambda = (
+      idPrefix: string,
+      nameSuffix: string,
+      entryRelativePath: string,
+      timeout: cdk.Duration = cdk.Duration.seconds(15)
+    ) => {
       const logGroup = new logs.LogGroup(this, `${idPrefix}LogGroup`, {
         logGroupName: `/aws/lambda/queuemitra-${envName}-${nameSuffix}`,
         retention: isProd ? logs.RetentionDays.ONE_MONTH : logs.RetentionDays.ONE_WEEK,
@@ -386,7 +433,7 @@ export class QueueMitraStack extends cdk.Stack {
         entry: path.join(backendRoot, entryRelativePath),
         handler: 'handler',
         bundling: dbBundling,
-        timeout: cdk.Duration.seconds(15),
+        timeout,
         memorySize: 256,
         logGroup,
         vpc: this.databaseLambdaVpcConfig.vpc,
@@ -420,7 +467,12 @@ export class QueueMitraStack extends cdk.Stack {
     this.publicFunction = createApiLambda('Public', 'public', 'src/handlers/public.ts');
     this.citizenFunction = createApiLambda('Citizen', 'citizen', 'src/handlers/citizen.ts');
     this.noShowFunction = createApiLambda('NoShow', 'noshow', 'src/handlers/noshow.ts');
-    this.jobsFunction = createApiLambda('Jobs', 'jobs', 'src/handlers/jobs.ts');
+    this.jobsFunction = createApiLambda(
+      'Jobs',
+      'jobs',
+      'src/handlers/jobs.ts',
+      cdk.Duration.seconds(30)
+    );
 
     const accountIntegration = new HttpLambdaIntegration(
       'AccountIntegration',
@@ -437,7 +489,14 @@ export class QueueMitraStack extends cdk.Stack {
       this.citizenFunction
     );
 
-    // Dedicated Weather Lambda (NOT attached to the isolated DB VPC so it can reach Open-Meteo over HTTPS without NAT Gateway)
+    // Dedicated Weather & Location Lambda (NOT attached to the isolated DB VPC so it can reach Open-Meteo & Amazon Location over HTTPS without NAT Gateway)
+    this.routeCalculator = new location.CfnRouteCalculator(this, 'QueueMitraRouteCalculator', {
+      calculatorName: `queuemitra-${envName}-route-calculator`,
+      dataSource: 'Esri',
+      pricingPlan: 'RequestBasedUsage',
+      description: 'QueueMitra citizen-to-facility winter travel time calculator',
+    });
+
     const weatherLogGroup = new logs.LogGroup(this, 'WeatherLogGroup', {
       logGroupName: `/aws/lambda/queuemitra-${envName}-weather`,
       retention: isProd ? logs.RetentionDays.ONE_MONTH : logs.RetentionDays.ONE_WEEK,
@@ -458,8 +517,15 @@ export class QueueMitraStack extends cdk.Stack {
       environment: {
         NODE_ENV: isProd ? 'production' : 'development',
         AWS_NODEJS_CONNECTION_REUSE_ENABLED: '1',
+        LOCATION_ROUTE_CALCULATOR_NAME: this.routeCalculator.calculatorName,
       },
     });
+    this.weatherFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['geo:CalculateRoute'],
+        resources: [this.routeCalculator.attrArn],
+      })
+    );
 
     const weatherIntegration = new HttpLambdaIntegration(
       'WeatherIntegration',
@@ -901,6 +967,8 @@ export class QueueMitraStack extends cdk.Stack {
         'POST /api/public/weather/arrival': { throttlingBurstLimit: 30, throttlingRateLimit: 15 },
         'POST /api/account/login': { throttlingBurstLimit: 20, throttlingRateLimit: 10 },
         'POST /api/account/register': { throttlingBurstLimit: 10, throttlingRateLimit: 5 },
+        'POST /api/account/forgot-password': { throttlingBurstLimit: 10, throttlingRateLimit: 5 },
+        'POST /api/account/reset-password': { throttlingBurstLimit: 10, throttlingRateLimit: 5 },
       };
       defaultStage.accessLogSettings = {
         destinationArn: apiLogGroup.logGroupArn,
@@ -946,7 +1014,65 @@ export class QueueMitraStack extends cdk.Stack {
       displayName: 'QueueMitra Notifications',
     });
 
-    // 8. Safe Stack Outputs (No secrets or passwords exposed)
+    for (const fn of [
+      this.officerFunction,
+      this.citizenFunction,
+      this.noShowFunction,
+      this.jobsFunction,
+    ]) {
+      this.notificationsTopic.grantPublish(fn);
+      // Direct-to-PhoneNumber SNS SMS publishing requires '*' resource, restricted to stack region
+      fn.addToRolePolicy(
+        new iam.PolicyStatement({
+          actions: ['sns:Publish'],
+          resources: ['*'],
+          conditions: {
+            StringEquals: {
+              'aws:RequestedRegion': this.region,
+            },
+          },
+        })
+      );
+      fn.addEnvironment('SNS_TOPIC_ARN', this.notificationsTopic.topicArn);
+      fn.addEnvironment('SNS_SMS_ENABLED', 'false');
+    }
+
+    // 8. AWS Amplify Hosting (Frontend SPA — no Git repo token or secrets attached)
+    this.amplifyApp = new amplify.CfnApp(this, 'QueueMitraAmplifyApp', {
+      name: `queuemitra-${envName}-web`,
+      platform: 'WEB',
+      environmentVariables: [
+        { name: 'VITE_API_BASE_URL', value: this.httpApi.apiEndpoint },
+        { name: 'VITE_AWS_REGION', value: this.region },
+        { name: 'VITE_COGNITO_USER_POOL_ID', value: this.userPool.userPoolId },
+        { name: 'VITE_COGNITO_CLIENT_ID', value: this.userPoolClient.userPoolClientId },
+        { name: 'VITE_GOOGLE_IDP_ENABLED', value: 'false' },
+      ],
+      customRules: [
+        {
+          source: '</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json)$)([^.]+$)/>',
+          target: '/index.html',
+          status: '200',
+        },
+      ],
+      buildSpec: [
+        'version: 1',
+        'frontend:',
+        '  phases:',
+        '    preBuild:',
+        '      commands:',
+        '        - npm ci',
+        '    build:',
+        '      commands:',
+        '        - npm --prefix frontend run build',
+        '  artifacts:',
+        '    baseDirectory: frontend/dist',
+        '    files:',
+        "      - '**/*'",
+      ].join('\n'),
+    });
+
+    // 9. Safe Stack Outputs (No secrets or passwords exposed)
     new cdk.CfnOutput(this, 'ApiBaseUrl', {
       value: this.httpApi.apiEndpoint,
       description: 'API Gateway HTTP API base URL',
@@ -977,6 +1103,16 @@ export class QueueMitraStack extends cdk.Stack {
     new cdk.CfnOutput(this, 'SnsTopicArn', {
       value: this.notificationsTopic.topicArn,
       description: 'SNS Topic ARN for optional notifications',
+    });
+
+    new cdk.CfnOutput(this, 'AmplifyAppId', {
+      value: this.amplifyApp.attrAppId,
+      description: 'AWS Amplify Hosting App ID',
+    });
+
+    new cdk.CfnOutput(this, 'AmplifyDefaultDomain', {
+      value: `https://main.${this.amplifyApp.attrDefaultDomain}`,
+      description: 'Default HTTPS domain once a branch is connected/deployed in Amplify',
     });
   }
 }

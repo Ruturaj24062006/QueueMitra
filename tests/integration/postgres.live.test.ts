@@ -101,6 +101,7 @@ describe.skipIf(!runLive)('Step 15.1: Live PostgreSQL 16 Integration & Concurren
       '003_facility_operating_hours.sql',
       '004_token_cancellation_and_active_unique.sql',
       '005_remaining_features_schema.sql',
+      '006_sms_dedup_keys.sql',
     ]);
 
     const firstSeed = await withTransaction((c) => seedDemoData(c), pool);

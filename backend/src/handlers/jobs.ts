@@ -1,6 +1,9 @@
 import { query, withTransaction } from '../repositories/db.js';
 import { createInAppNotification } from '../repositories/notificationRepo.js';
-import { processExpiredGraceToken } from '../services/graceTimer.js';
+import {
+  processExpiredGraceToken,
+  startTokenGracePeriod,
+} from '../services/graceTimer.js';
 import { getBusinessDateIST } from '../utils/date.js';
 import { logger } from '../utils/logger.js';
 
@@ -87,6 +90,7 @@ export async function handler(
       token_number: number;
       facility_name: string;
       service_name: string;
+      rn: number;
     }>(
       `
       WITH ranked AS (
@@ -127,6 +131,9 @@ export async function handler(
     for (const c of candidateRes.rows) {
       try {
         await runTx(async (client) => {
+          if (Number(c.rn) === 1) {
+            await startTokenGracePeriod(client, { tokenId: c.token_id, now });
+          }
           await createInAppNotification(client, {
             userId: c.citizen_user_id,
             title: `Your Turn Is Approaching (#${c.token_number})`,

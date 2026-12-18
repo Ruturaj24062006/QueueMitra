@@ -56,6 +56,37 @@ export function resolveGracePeriodMinutes(
   };
 }
 
+export async function startTokenGracePeriod(
+  client: { query: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[] }> },
+  params: {
+    tokenId: string;
+    weather?: GraceWeatherHint | null;
+    now?: Date;
+  }
+): Promise<{ graceMinutes: number; isFogExtended: boolean; graceExpiresAt: string } | null> {
+  const now = params.now ?? new Date();
+  const { graceMinutes, isFogExtended } = resolveGracePeriodMinutes(params.weather);
+  const expiresAt = new Date(now.getTime() + graceMinutes * 60_000).toISOString();
+
+  const res = await client.query(
+    `
+    UPDATE tokens
+    SET called_at = COALESCE(called_at, $2::timestamptz),
+        grace_minutes = COALESCE(grace_minutes, $3),
+        grace_expires_at = COALESCE(grace_expires_at, $4::timestamptz),
+        updated_at = NOW()
+    WHERE id = $1
+      AND status = 'BOOKED'
+      AND grace_expires_at IS NULL
+    RETURNING id
+    `,
+    [params.tokenId, now.toISOString(), graceMinutes, expiresAt]
+  );
+
+  if (res.rows.length === 0) return null;
+  return { graceMinutes, isFogExtended, graceExpiresAt: expiresAt };
+}
+
 export interface GraceTimerOutcome {
   tokenId: string;
   queueId: string;

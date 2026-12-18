@@ -5,7 +5,11 @@ import { delayQueueHandler, walkInTokenHandler } from '../../backend/src/handler
 import { rejoinCitizenTokenHandler } from '../../backend/src/handlers/citizen.js';
 import { handler as noShowHandler } from '../../backend/src/handlers/noshow.js';
 import { handler as jobsHandler } from '../../backend/src/handlers/jobs.js';
-import { isFogCondition, resolveGracePeriodMinutes } from '../../backend/src/services/graceTimer.js';
+import {
+  isFogCondition,
+  resolveGracePeriodMinutes,
+  startTokenGracePeriod,
+} from '../../backend/src/services/graceTimer.js';
 
 function makeOfficerEvent(
   pathParameters: Record<string, string>,
@@ -167,6 +171,20 @@ describe('Phases 1-5 Features', () => {
 
       expect(resolveGracePeriodMinutes({ weatherCode: 0, visibilityMeters: 5000 }).graceMinutes).toBe(10);
       expect(resolveGracePeriodMinutes({ weatherCode: 45 }).graceMinutes).toBe(20);
+    });
+
+    it('startTokenGracePeriod sets 10 or 20 min grace window idempotently', async () => {
+      const query = vi.fn().mockResolvedValue({ rows: [{ id: VALID_TOKEN_ID }] });
+      const now = new Date('2026-01-15T05:00:00.000Z');
+      const res = await startTokenGracePeriod(
+        { query },
+        { tokenId: VALID_TOKEN_ID, weather: { weatherCode: 45 }, now }
+      );
+      expect(res).toEqual({
+        graceMinutes: 20,
+        isFogExtended: true,
+        graceExpiresAt: '2026-01-15T05:20:00.000Z',
+      });
     });
 
     it('noshow handler processes valid token payload', async () => {

@@ -5,6 +5,10 @@ import {
   notifyActiveQueueCitizens,
 } from './notificationRepo.js';
 import type { QueueStatus, TokenStatus } from '../types.js';
+import {
+  startTokenGracePeriod,
+  type GraceWeatherHint,
+} from '../services/graceTimer.js';
 import { formatPgDate, getBusinessDateIST } from '../utils/date.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../utils/errors.js';
 
@@ -458,7 +462,8 @@ export async function listQueueTokens(
 export async function callNextToken(
   queueId: string,
   officerUserId: string,
-  txRunner = withTransaction
+  txRunner = withTransaction,
+  weatherHint?: GraceWeatherHint | null
 ): Promise<{ calledToken: TokenRecord | null }> {
   return txRunner(async (client) => {
     const queue = await assertAuthorizedQueue(client, queueId, officerUserId, true);
@@ -519,6 +524,24 @@ export async function callNextToken(
         title: `Token #${nextToken.token_number} Called`,
         message: `Please proceed to the counter—token #${nextToken.token_number} is now being served.`,
         notificationType: 'TOKEN_CALLED',
+      });
+    }
+
+    // Initialize the no-show grace period once for the next waiting BOOKED token (never on SERVING tokens)
+    const upcomingRes = await client.query<{ id: string }>(
+      `
+      SELECT id FROM tokens
+      WHERE queue_id = $1 AND status = 'BOOKED' AND grace_expires_at IS NULL
+      ORDER BY COALESCE(queue_position, token_number) ASC, token_number ASC
+      LIMIT 1
+      FOR UPDATE
+      `,
+      [queueId]
+    );
+    if (upcomingRes.rows.length > 0) {
+      await startTokenGracePeriod(client, {
+        tokenId: upcomingRes.rows[0].id,
+        weather: weatherHint,
       });
     }
 
