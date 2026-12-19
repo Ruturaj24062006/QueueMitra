@@ -266,15 +266,25 @@ export function OfficerFacilitiesPage() {
       setHours(saved);
       setSuccess('Weekly operating hours saved.');
     } catch (err: unknown) {
-      const msg =
-        typeof err === 'object' &&
-        err !== null &&
-        'response' in err &&
-        typeof (err as { response?: { data?: { message?: string } } }).response?.data?.message ===
-          'string'
-          ? (err as { response: { data: { message: string } } }).response.data.message
-          : 'Unable to save operating hours.';
-      setError(msg);
+      const data =
+        typeof err === 'object' && err !== null && 'response' in err
+          ? (err as {
+              response?: {
+                data?: {
+                  message?: string;
+                  error?: { details?: Array<{ field?: string; message?: string }> };
+                };
+              };
+            }).response?.data
+          : undefined;
+      const details = data?.error?.details;
+      const formattedDetails = Array.isArray(details)
+        ? details
+            .map((d) => (d.field && d.field !== 'body' ? `${d.field}: ${d.message}` : d.message))
+            .filter(Boolean)
+            .join('; ')
+        : '';
+      setError(formattedDetails || data?.message || 'Unable to save operating hours.');
     }
   }
 
@@ -569,14 +579,14 @@ export function OfficerFacilitiesPage() {
                       <div className="flex items-center gap-2">
                         <input
                           type="time"
-                          value={entry.openingTime ?? '09:00'}
+                          value={(entry.openingTime ?? '09:00').slice(0, 5)}
                           onChange={(e) => updateHour(idx, { openingTime: e.target.value })}
                           className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-slate-900"
                         />
                         <span>to</span>
                         <input
                           type="time"
-                          value={entry.closingTime ?? '17:00'}
+                          value={(entry.closingTime ?? '17:00').slice(0, 5)}
                           onChange={(e) => updateHour(idx, { closingTime: e.target.value })}
                           className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-slate-900"
                         />

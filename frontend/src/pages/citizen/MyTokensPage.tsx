@@ -4,6 +4,7 @@ import { RefreshCw, Ticket, XCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useDemo } from '../../context/DemoContext';
 import { PortalLayout } from '../../layouts/PortalLayout';
+import { FacilityLocationMap } from '../../components/ui/FacilityLocationMap';
 import {
   ConfirmationDialog,
   EmptyState,
@@ -358,6 +359,17 @@ export function MyTokensPage() {
                         <p className="text-slate-500">ETA unavailable.</p>
                       )}
                     </div>
+                  )}
+
+                  {(ACTIVE_STATUSES.has(selected.status) || selected.status === 'NO_SHOW') && (
+                    <FacilityLocationMap
+                      facilityId={selected.facilityId}
+                      facilityName={selected.facilityName}
+                      facilityCity={selected.facilityCity}
+                      latitude={selectedArrival?.facilityCoordinates?.latitude}
+                      longitude={selectedArrival?.facilityCoordinates?.longitude}
+                      isDemoMode={isDemoMode}
+                    />
                   )}
 
                   {selected.status === 'BOOKED' && (

@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useDemo } from '../../context/DemoContext';
 import { PortalLayout } from '../../layouts/PortalLayout';
 import { QrScannerModal } from '../../components/qr/QrScannerModal';
+import { FacilityLocationMap } from '../../components/ui/FacilityLocationMap';
 import {
   EmptyState,
   ErrorState,
@@ -213,6 +214,15 @@ export function CitizenDashboardPage() {
                     />
                   </>
                 )}
+
+                <FacilityLocationMap
+                  facilityId={activeToken.facilityId}
+                  facilityName={activeToken.facilityName}
+                  facilityCity={activeToken.facilityCity}
+                  latitude={arrival?.facilityCoordinates?.latitude}
+                  longitude={arrival?.facilityCoordinates?.longitude}
+                  isDemoMode={isDemoMode}
+                />
 
                 <div className="pt-1">
                   <Link

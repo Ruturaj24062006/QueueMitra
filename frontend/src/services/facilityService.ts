@@ -96,9 +96,23 @@ export const facilityService = {
     facilityId: string,
     hours: OperatingHourEntry[]
   ): Promise<OperatingHourEntry[]> {
+    const sanitizedHours = hours.map((entry) => ({
+      dayOfWeek: entry.dayOfWeek,
+      isClosed: Boolean(entry.isClosed),
+      openingTime: entry.isClosed
+        ? null
+        : entry.openingTime
+          ? entry.openingTime.slice(0, 5)
+          : null,
+      closingTime: entry.isClosed
+        ? null
+        : entry.closingTime
+          ? entry.closingTime.slice(0, 5)
+          : null,
+    }));
     const res = await apiClient.put<ApiEnvelope<{ operatingHours: OperatingHourEntry[] }>>(
       `/api/officer/facilities/${facilityId}/operating-hours`,
-      { hours }
+      { hours: sanitizedHours }
     );
     return res.data.data.operatingHours;
   },
