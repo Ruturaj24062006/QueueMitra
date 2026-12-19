@@ -99,4 +99,27 @@ describe('Authentication & Role Authorization Middleware', () => {
       )
     ).toThrow(ForbiddenError);
   });
+
+  it('parses bracketed, quoted, and comma-separated cognito:groups strings from API Gateway HTTP API v2', () => {
+    const cases: Array<{ raw: string; expectedRole: 'ADMIN' | 'OFFICER'; expectedGroups: string[] }> = [
+      { raw: '[ADMIN]', expectedRole: 'ADMIN', expectedGroups: ['ADMIN'] },
+      { raw: '["ADMIN"]', expectedRole: 'ADMIN', expectedGroups: ['ADMIN'] },
+      { raw: 'ADMIN', expectedRole: 'ADMIN', expectedGroups: ['ADMIN'] },
+      { raw: 'ADMIN,OFFICER', expectedRole: 'ADMIN', expectedGroups: ['ADMIN', 'OFFICER'] },
+      { raw: '["ADMIN","OFFICER"]', expectedRole: 'ADMIN', expectedGroups: ['ADMIN', 'OFFICER'] },
+      { raw: '[OFFICER, ADMIN, OFFICER]', expectedRole: 'ADMIN', expectedGroups: ['OFFICER', 'ADMIN'] },
+    ];
+
+    for (const testCase of cases) {
+      const event = createMockJwtEvent({
+        sub: 'admin-sub-1',
+        email: 'admin.test@example.invalid',
+        'cognito:groups': testCase.raw,
+      });
+
+      const user = extractAuthenticatedUser(event);
+      expect(user.role).toBe(testCase.expectedRole);
+      expect(user.groups).toEqual(testCase.expectedGroups);
+    }
+  });
 });

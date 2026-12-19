@@ -132,7 +132,7 @@ export function PortalLayout({
   return (
     <div className="min-h-screen bg-[#f8faf9] text-slate-900 flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 border-r border-slate-200 bg-white">
+      <aside className="hidden lg:block lg:sticky lg:top-0 lg:h-screen w-64 shrink-0 border-r border-slate-200 bg-white">
         {sidebarContent}
       </aside>
 
@@ -189,8 +189,8 @@ export function PortalLayout({
           </div>
         )}
 
-        <header className="border-b border-slate-200 bg-white px-4 py-4 sm:px-6">
-          <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
+        <header className="border-b border-slate-200 bg-white px-4 py-4 sm:px-6 lg:px-8">
+          <div className="mx-auto flex max-w-6xl lg:max-w-7xl items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
@@ -212,8 +212,8 @@ export function PortalLayout({
           </div>
         </header>
 
-        <main className="flex-1 px-4 py-6 sm:px-6">
-          <div className="mx-auto max-w-6xl">{children}</div>
+        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          <div className="mx-auto max-w-6xl lg:max-w-7xl">{children}</div>
         </main>
       </div>
     </div>

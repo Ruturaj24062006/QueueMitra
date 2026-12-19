@@ -23,8 +23,9 @@ function extractRolesFromClaims(claims: JwtClaims): UserRole[] {
       }
     }
   } else if (typeof rawGroups === 'string') {
-    for (const part of rawGroups.split(',')) {
-      const trimmed = part.trim();
+    const cleaned = rawGroups.trim().replace(/^\[|\]$/g, '');
+    for (const part of cleaned.split(/[\s,]+/)) {
+      const trimmed = part.replace(/^["']|["']$/g, '').trim();
       if (isUserRole(trimmed) && !roles.includes(trimmed)) {
         roles.push(trimmed);
       }

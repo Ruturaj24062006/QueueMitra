@@ -28,7 +28,7 @@ export function LandingPage() {
     <div className="min-h-screen bg-[#f8faf9] text-slate-900">
       {/* Top Navigation */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+        <div className="mx-auto flex max-w-6xl lg:max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
           <Link to="/" className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-700 text-white">
               <Snowflake className="h-5 w-5" />
@@ -68,7 +68,7 @@ export function LandingPage() {
       </header>
 
       {/* Hero Section */}
-      <section id="home" className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:py-20">
+      <section id="home" className="mx-auto max-w-6xl lg:max-w-7xl px-4 py-12 sm:px-6 lg:px-8 lg:py-14">
         <div className="grid items-center gap-10 lg:grid-cols-2">
           <div className="space-y-6">
             <span className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3.5 py-1 text-xs font-semibold text-amber-800">

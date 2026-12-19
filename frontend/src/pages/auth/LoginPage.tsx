@@ -1,12 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle,
+  CheckCircle2,
   Lock,
   Mail,
   ShieldCheck,
   Snowflake,
-  Sparkles,
   User,
   UserCheck,
 } from 'lucide-react';
@@ -31,21 +30,20 @@ const AUTHORITY_TABS: ReadonlyArray<{
 ];
 
 export function LoginPage() {
-  const { login, loginDemo } = useAuth();
+  const { login } = useAuth();
   const navigate = useNavigate();
 
   const [authority, setAuthority] = useState<UserRole>('CITIZEN');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [googleNotice, setGoogleNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
-  const [showGooglePanel, setShowGooglePanel] = useState(false);
-  const [gmailInput, setGmailInput] = useState('');
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setGoogleNotice(null);
     setSubmitting(true);
 
     try {
@@ -66,221 +64,234 @@ export function LoginPage() {
     }
   }
 
-  function handleDemoLogin(role: UserRole) {
-    const profile = loginDemo(role);
-    navigate(getRoleHomePath(profile.role), { replace: true });
-  }
+  function handleGoogleLogin() {
+    setError(null);
+    const cognitoDomain = import.meta.env.VITE_COGNITO_DOMAIN as string | undefined;
+    const clientId = import.meta.env.VITE_COGNITO_CLIENT_ID as string | undefined;
+    const googleEnabled = import.meta.env.VITE_GOOGLE_IDP_ENABLED === 'true';
 
-  function handleGmailDemoSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!gmailInput.trim().toLowerCase().endsWith('@gmail.com')) {
-      setError('Please enter a valid @gmail.com address.');
+    if (googleEnabled && cognitoDomain && clientId) {
+      const redirectUri = encodeURIComponent(`${window.location.origin}/login`);
+      window.location.href = `${cognitoDomain.replace(/\/$/, '')}/oauth2/authorize?identity_provider=Google&prompt=select_account&redirect_uri=${redirectUri}&response_type=CODE&client_id=${clientId}&scope=email+openid+profile`;
       return;
     }
-    const profile = loginDemo(authority);
-    navigate(getRoleHomePath(profile.role), { replace: true });
+
+    setGoogleNotice(
+      'Google OAuth account picker is not enabled on this Cognito User Pool yet. Sign in above with your Gmail address and password, or register a new account below.'
+    );
   }
 
   const activeTab = AUTHORITY_TABS.find((t) => t.role === authority) ?? AUTHORITY_TABS[0];
 
   return (
-    <main className="min-h-screen bg-[#f8faf9] text-slate-900 flex items-center justify-center p-4 sm:p-6">
-      <div className="max-w-md w-full space-y-5">
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm space-y-5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-700 text-white">
-                <Lock className="h-5 w-5" />
-              </div>
+    <main className="min-h-screen bg-[#f8faf9] text-slate-900 flex items-center justify-center p-4 sm:p-6 lg:px-10">
+      <div className="w-full max-w-md lg:max-w-5xl lg:grid lg:grid-cols-12 lg:items-center lg:gap-12">
+        {/* Desktop-only left overview panel (hidden on mobile so mobile layout stays unchanged) */}
+        <section className="hidden lg:flex lg:col-span-6 flex-col justify-center space-y-6 pr-2">
+          <Link to="/" className="inline-flex items-center gap-3 w-fit">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-700 text-white shadow-sm">
+              <Snowflake className="h-6 w-6" />
+            </div>
+            <div>
+              <span className="block text-xl font-bold tracking-tight text-slate-900">
+                QueueMitra
+              </span>
+              <span className="block text-xs font-medium text-teal-700">
+                Smarter Winter Waiting
+              </span>
+            </div>
+          </Link>
+
+          <div className="space-y-3">
+            <h2 className="text-3xl font-extrabold tracking-tight text-slate-900 leading-tight">
+              Real-time public service queues, built for winter conditions.
+            </h2>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Sign in with your verified QueueMitra account to book live tokens, manage facility
+              counters, or oversee platform approvals backed by AWS Cognito and PostgreSQL.
+            </p>
+          </div>
+
+          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex items-start gap-3">
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-teal-700 mt-0.5" />
               <div>
-                <h1 className="text-xl font-bold text-slate-900">Sign in to QueueMitra</h1>
-                <p className="text-xs text-slate-500">Select your authority portal below</p>
+                <p className="text-sm font-semibold text-slate-900">Citizen Portal</p>
+                <p className="text-xs text-slate-600">
+                  Discover approved facilities, book digital tokens, scan QR codes, and get live
+                  winter-aware leave-by windows.
+                </p>
               </div>
             </div>
-            <Link to="/" className="text-xs font-medium text-teal-700 hover:underline">
-              Home
-            </Link>
+            <div className="flex items-start gap-3">
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-teal-700 mt-0.5" />
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Officer Portal</p>
+                <p className="text-xs text-slate-600">
+                  Open daily queues, call next tokens, handle walk-ins, and recalculate live ETAs.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-start gap-3">
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-teal-700 mt-0.5" />
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Admin Oversight</p>
+                <p className="text-xs text-slate-600">
+                  Approve facilities and officers, monitor live queues, and review audit logs.
+                </p>
+              </div>
+            </div>
           </div>
+        </section>
 
-          {/* 3 Authority Tabs (Citizen selected by default) */}
-          <div role="tablist" aria-label="Select authority role" className="grid grid-cols-3 gap-2 rounded-xl bg-slate-100 p-1">
-            {AUTHORITY_TABS.map((tab) => {
-              const Icon = tab.icon;
-              const selected = authority === tab.role;
-              return (
-                <button
-                  key={tab.role}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => {
-                    setAuthority(tab.role);
-                    setError(null);
-                  }}
-                  className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition ${
-                    selected
-                      ? 'bg-teal-700 text-white shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
+        {/* Sign-in card */}
+        <div className="lg:col-span-6 space-y-4">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm space-y-5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-700 text-white">
+                  <Lock className="h-5 w-5" />
+                </div>
+                <div>
+                  <h1 className="text-xl font-bold text-slate-900">Sign in to QueueMitra</h1>
+                  <p className="text-xs text-slate-500">Select your authority portal below</p>
+                </div>
+              </div>
+              <Link to="/" className="text-xs font-medium text-teal-700 hover:underline">
+                Home
+              </Link>
+            </div>
 
-          {error && (
+            {/* 3 Authority Tabs (Citizen selected by default) */}
             <div
-              role="alert"
-              className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"
+              role="tablist"
+              aria-label="Select authority role"
+              className="grid grid-cols-3 gap-2 rounded-xl bg-slate-100 p-1"
             >
-              {error}
+              {AUTHORITY_TABS.map((tab) => {
+                const Icon = tab.icon;
+                const selected = authority === tab.role;
+                return (
+                  <button
+                    key={tab.role}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => {
+                      setAuthority(tab.role);
+                      setError(null);
+                    }}
+                    className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition ${
+                      selected
+                        ? 'bg-teal-700 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {tab.label}
+                  </button>
+                );
+              })}
             </div>
-          )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-700" htmlFor="login-email">
-                {activeTab.label} Email
-              </label>
-              <input
-                id="login-email"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
-                placeholder={activeTab.placeholder}
-              />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between">
-                <label className="block text-sm font-medium text-slate-700" htmlFor="login-password">
-                  Password
-                </label>
-                <Link to="/forgot-password" className="text-xs font-medium text-teal-700 hover:underline">
-                  Forgot password?
-                </Link>
+            {error && (
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"
+              >
+                {error}
               </div>
-              <input
-                id="login-password"
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
-              />
-            </div>
+            )}
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="min-h-[44px] w-full rounded-xl bg-teal-700 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50 transition"
-            >
-              {submitting ? 'Signing in...' : 'Sign In'}
-            </button>
-          </form>
-
-          {/* Divider */}
-          <div className="relative flex items-center py-1">
-            <div className="flex-grow border-t border-slate-200" />
-            <span className="mx-3 shrink text-xs text-slate-400">or</span>
-            <div className="flex-grow border-t border-slate-200" />
-          </div>
-
-          {/* Google / Gmail Sign-In Option */}
-          <button
-            type="button"
-            onClick={() => {
-              const cognitoDomain = import.meta.env.VITE_COGNITO_DOMAIN as string | undefined;
-              const clientId = import.meta.env.VITE_COGNITO_CLIENT_ID as string | undefined;
-              const googleEnabled = import.meta.env.VITE_GOOGLE_IDP_ENABLED === 'true';
-              if (googleEnabled && cognitoDomain && clientId) {
-                const redirectUri = encodeURIComponent(`${window.location.origin}/login`);
-                window.location.href = `${cognitoDomain.replace(/\/$/, '')}/oauth2/authorize?identity_provider=Google&redirect_uri=${redirectUri}&response_type=CODE&client_id=${clientId}&scope=email+openid+profile`;
-                return;
-              }
-              setShowGooglePanel((v) => !v);
-              setError(null);
-            }}
-            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition"
-          >
-            <Mail className="h-4 w-4 text-rose-600" />
-            Continue with Google (Gmail ID)
-          </button>
-
-          {showGooglePanel && (
-            <form
-              onSubmit={handleGmailDemoSubmit}
-              className="rounded-xl border border-slate-200 bg-[#f8faf9] p-3.5 space-y-2.5 text-xs"
-            >
-              <p className="text-slate-600">
-                Federated Google OAuth requires AWS Cognito Google IdP in deployed AWS. Enter a
-                Gmail ID below to continue in <strong>Local Demo Mode ({activeTab.label})</strong>:
-              </p>
-              <div className="flex gap-2">
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700" htmlFor="login-email">
+                  {activeTab.label} Email
+                </label>
                 <input
+                  id="login-email"
                   type="email"
                   required
-                  value={gmailInput}
-                  onChange={(e) => setGmailInput(e.target.value)}
-                  placeholder="yourname@gmail.com"
-                  className="min-h-[40px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
+                  placeholder={activeTab.placeholder}
                 />
-                <button
-                  type="submit"
-                  className="min-h-[40px] rounded-lg bg-teal-700 px-3 py-1.5 font-semibold text-white hover:bg-teal-800"
-                >
-                  Continue
-                </button>
               </div>
-            </form>
-          )}
 
-          <p className="text-center text-sm text-slate-600">
-            New user?{' '}
-            <Link to="/register" className="font-semibold text-teal-700 hover:underline">
-              Register / New Sign Up
-            </Link>
-          </p>
-        </div>
+              <div>
+                <div className="flex items-center justify-between">
+                  <label
+                    className="block text-sm font-medium text-slate-700"
+                    htmlFor="login-password"
+                  >
+                    Password
+                  </label>
+                  <Link
+                    to="/forgot-password"
+                    className="text-xs font-medium text-teal-700 hover:underline"
+                  >
+                    Forgot password?
+                  </Link>
+                </div>
+                <input
+                  id="login-password"
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
+                />
+              </div>
 
-        {/* Controlled Local Demo Mode */}
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 space-y-3">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-amber-900">
-            <Sparkles className="h-4 w-4 text-amber-600" />
-            <span>Quick Demo Access ({activeTab.label})</span>
-          </div>
-          <p className="text-xs text-amber-800 flex items-start gap-1.5">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
-            <span>
-              Offline sample data only (not real AWS Cognito authentication).
-            </span>
-          </p>
-          <div className="grid grid-cols-3 gap-2">
-            {(['CITIZEN', 'OFFICER', 'ADMIN'] as const).map((role) => (
               <button
-                key={role}
-                type="button"
-                onClick={() => handleDemoLogin(role)}
-                className={`min-h-[44px] rounded-xl border px-2 py-2 text-xs font-semibold transition ${
-                  authority === role
-                    ? 'border-amber-600 bg-amber-600 text-white'
-                    : 'border-amber-300 bg-white text-amber-900 hover:bg-amber-100'
-                }`}
+                type="submit"
+                disabled={submitting}
+                className="min-h-[44px] w-full rounded-xl bg-teal-700 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50 transition"
               >
-                Demo {role}
+                {submitting ? 'Signing in...' : 'Sign In'}
               </button>
-            ))}
-          </div>
-        </div>
+            </form>
 
-        <p className="flex items-center justify-center gap-1.5 text-xs text-slate-500">
-          <Snowflake className="h-3.5 w-3.5 text-teal-700" />
-          QueueMitra — Smarter Winter Waiting
-        </p>
+            {/* Divider */}
+            <div className="relative flex items-center py-1">
+              <div className="flex-grow border-t border-slate-200" />
+              <span className="mx-3 shrink text-xs text-slate-400">or</span>
+              <div className="flex-grow border-t border-slate-200" />
+            </div>
+
+            {/* Google / Gmail Sign-In Option */}
+            <button
+              type="button"
+              onClick={handleGoogleLogin}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition"
+            >
+              <Mail className="h-4 w-4 text-rose-600" />
+              Continue with Google (Gmail ID)
+            </button>
+
+            {googleNotice && (
+              <div
+                role="status"
+                className="rounded-xl border border-slate-200 bg-[#f8faf9] p-3 text-xs text-slate-700"
+              >
+                {googleNotice}
+              </div>
+            )}
+
+            <p className="text-center text-sm text-slate-600">
+              New user?{' '}
+              <Link to="/register" className="font-semibold text-teal-700 hover:underline">
+                Register / New Sign Up
+              </Link>
+            </p>
+          </div>
+
+          <p className="flex items-center justify-center gap-1.5 text-xs text-slate-500 lg:hidden">
+            <Snowflake className="h-3.5 w-3.5 text-teal-700" />
+            QueueMitra — Smarter Winter Waiting
+          </p>
+        </div>
       </div>
     </main>
   );
