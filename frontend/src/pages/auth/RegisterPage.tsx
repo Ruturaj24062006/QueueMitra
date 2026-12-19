@@ -3,6 +3,51 @@ import { Link, useNavigate } from 'react-router-dom';
 import { UserPlus } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
+interface BackendValidationDetail {
+  field?: unknown;
+  message?: unknown;
+}
+
+interface BackendErrorResponse {
+  message?: unknown;
+  error?: {
+    code?: unknown;
+    details?: unknown;
+  };
+}
+
+export function normalizePhoneInput(raw: string): string {
+  return raw.replace(/[\s-]+/g, '').trim();
+}
+
+export function extractRegistrationError(err: unknown): string {
+  if (typeof err === 'object' && err !== null && 'response' in err) {
+    const data = (err as { response?: { data?: BackendErrorResponse } }).response?.data;
+    const rawDetails = data?.error?.details;
+    if (Array.isArray(rawDetails) && rawDetails.length > 0) {
+      const formatted = rawDetails
+        .map((item) => {
+          const detail = item as BackendValidationDetail;
+          const msg = typeof detail?.message === 'string' ? detail.message.trim() : '';
+          const field = typeof detail?.field === 'string' ? detail.field.trim() : '';
+          if (!msg) return '';
+          return field && field !== 'body' ? `${field}: ${msg}` : msg;
+        })
+        .filter(Boolean);
+
+      if (formatted.length > 0) {
+        return formatted.join('; ');
+      }
+    }
+
+    if (typeof data?.message === 'string' && data.message.trim().length > 0) {
+      return data.message;
+    }
+  }
+
+  return 'Registration failed. Please check your details.';
+}
+
 export function RegisterPage() {
   const { register, confirmEmail } = useAuth();
   const navigate = useNavigate();
@@ -25,9 +70,9 @@ export function RegisterPage() {
 
     try {
       const result = await register({
-        fullName,
-        email,
-        phone,
+        fullName: fullName.trim(),
+        email: email.trim(),
+        phone: normalizePhoneInput(phone),
         password,
         accountType,
       });
@@ -43,15 +88,7 @@ export function RegisterPage() {
         navigate('/login');
       }
     } catch (err: unknown) {
-      const message =
-        typeof err === 'object' &&
-        err !== null &&
-        'response' in err &&
-        typeof (err as { response?: { data?: { message?: string } } }).response?.data?.message ===
-          'string'
-          ? (err as { response: { data: { message: string } } }).response.data.message
-          : 'Registration failed. Please check your details.';
-      setError(message);
+      setError(extractRegistrationError(err));
     } finally {
       setSubmitting(false);
     }
@@ -150,6 +187,9 @@ export function RegisterPage() {
                 placeholder="+919876543210"
                 className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
               />
+              <p className="mt-1 text-xs text-slate-500">
+                Use +91 followed by 10 digits, without spaces or hyphens (e.g. +919876543210).
+              </p>
             </div>
 
             <div>
@@ -179,6 +219,9 @@ export function RegisterPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
               />
+              <p className="mt-1 text-xs text-slate-500">
+                8–128 characters, including uppercase, lowercase, number, and special character.
+              </p>
             </div>
 
             <button
