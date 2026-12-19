@@ -46,4 +46,14 @@ $env:DATABASE_PORT = "5433"
 $env:DATABASE_NAME = "queuemitra_test"
 $env:DATABASE_USER = "queuemitra_dev"
 $env:DATABASE_PASSWORD = "queuemitra_local_pw"
-```
+``
+
+
+
+
+Step 1: Open PowerShell
+Go to your project infrastructure directory:
+cd D:\Projects\QueueMitra\infrastructure
+
+Step 2: Run deployment
+npx cdk deploy QueueMitraStack -c env=dev

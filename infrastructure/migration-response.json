@@ -1,0 +1,1 @@
+{"ok":true,"appliedNow":["001_initial_schema.sql","002_facility_rejection_reason.sql","003_facility_operating_hours.sql","004_token_cancellation_and_active_unique.sql","005_remaining_features_schema.sql","006_sms_dedup_keys.sql"],"alreadyApplied":[]}

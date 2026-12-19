@@ -1,0 +1,17 @@
+#!/usr/bin/env node
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const cdk = require("aws-cdk-lib");
+const queuemitra_stack_1 = require("../lib/queuemitra-stack");
+const app = new cdk.App();
+const envContext = app.node.tryGetContext('env');
+const environmentName = envContext === 'prod' ? 'prod' : 'dev';
+new queuemitra_stack_1.QueueMitraStack(app, 'QueueMitraStack', {
+    env: {
+        account: process.env.CDK_DEFAULT_ACCOUNT,
+        region: 'ap-southeast-2',
+    },
+    environmentName,
+    description: 'QueueMitra — Winter-Aware Public Service Queue Management Platform',
+});
+//# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJmaWxlIjoiYXBwLmpzIiwic291cmNlUm9vdCI6IiIsInNvdXJjZXMiOlsiYXBwLnRzIl0sIm5hbWVzIjpbXSwibWFwcGluZ3MiOiI7OztBQUNBLG1DQUFtQztBQUNuQyw4REFBMEQ7QUFFMUQsTUFBTSxHQUFHLEdBQUcsSUFBSSxHQUFHLENBQUMsR0FBRyxFQUFFLENBQUM7QUFFMUIsTUFBTSxVQUFVLEdBQUcsR0FBRyxDQUFDLElBQUksQ0FBQyxhQUFhLENBQUMsS0FBSyxDQUFDLENBQUM7QUFDakQsTUFBTSxlQUFlLEdBQUcsVUFBVSxLQUFLLE1BQU0sQ0FBQyxDQUFDLENBQUMsTUFBTSxDQUFDLENBQUMsQ0FBQyxLQUFLLENBQUM7QUFFL0QsSUFBSSxrQ0FBZSxDQUFDLEdBQUcsRUFBRSxpQkFBaUIsRUFBRTtJQUMxQyxHQUFHLEVBQUU7UUFDSCxPQUFPLEVBQUUsT0FBTyxDQUFDLEdBQUcsQ0FBQyxtQkFBbUI7UUFDeEMsTUFBTSxFQUFFLGdCQUFnQjtLQUN6QjtJQUNELGVBQWU7SUFDZixXQUFXLEVBQUUsb0VBQW9FO0NBQ2xGLENBQUMsQ0FBQyIsInNvdXJjZXNDb250ZW50IjpbIiMhL3Vzci9iaW4vZW52IG5vZGVcbmltcG9ydCAqIGFzIGNkayBmcm9tICdhd3MtY2RrLWxpYic7XG5pbXBvcnQgeyBRdWV1ZU1pdHJhU3RhY2sgfSBmcm9tICcuLi9saWIvcXVldWVtaXRyYS1zdGFjayc7XG5cbmNvbnN0IGFwcCA9IG5ldyBjZGsuQXBwKCk7XG5cbmNvbnN0IGVudkNvbnRleHQgPSBhcHAubm9kZS50cnlHZXRDb250ZXh0KCdlbnYnKTtcbmNvbnN0IGVudmlyb25tZW50TmFtZSA9IGVudkNvbnRleHQgPT09ICdwcm9kJyA/ICdwcm9kJyA6ICdkZXYnO1xuXG5uZXcgUXVldWVNaXRyYVN0YWNrKGFwcCwgJ1F1ZXVlTWl0cmFTdGFjaycsIHtcbiAgZW52OiB7XG4gICAgYWNjb3VudDogcHJvY2Vzcy5lbnYuQ0RLX0RFRkFVTFRfQUNDT1VOVCxcbiAgICByZWdpb246ICdhcC1zb3V0aGVhc3QtMicsXG4gIH0sXG4gIGVudmlyb25tZW50TmFtZSxcbiAgZGVzY3JpcHRpb246ICdRdWV1ZU1pdHJhIOKAlCBXaW50ZXItQXdhcmUgUHVibGljIFNlcnZpY2UgUXVldWUgTWFuYWdlbWVudCBQbGF0Zm9ybScsXG59KTtcbiJdfQ==

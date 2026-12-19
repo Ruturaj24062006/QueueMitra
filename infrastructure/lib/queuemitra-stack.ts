@@ -452,6 +452,107 @@ export class QueueMitraStack extends cdk.Stack {
       return fn;
     };
 
+    const migrationsSourceDir = path.join(backendRoot, 'migrations').replace(/\\/g, '/');
+    const migrationBundling: nodejs.BundlingOptions = {
+      ...baseBundling,
+      commandHooks: {
+        beforeBundling: () => [],
+        beforeInstall: () => [],
+        afterBundling: (_inputDir: string, outputDir: string) => {
+          const certsDir = path.join(outputDir, 'certs').replace(/\\/g, '/');
+          const certsFile = path.join(certsDir, 'rds-global-bundle.pem').replace(/\\/g, '/');
+          const migrationsDestDir = path.join(outputDir, 'migrations').replace(/\\/g, '/');
+          return [
+            `node -e "const fs=require('fs'),path=require('path');fs.mkdirSync('${certsDir}',{recursive:true});fs.copyFileSync('${certFilePath}','${certsFile}');fs.mkdirSync('${migrationsDestDir}',{recursive:true});for(const f of fs.readdirSync('${migrationsSourceDir}')){if(f.endsWith('.sql'))fs.copyFileSync(path.join('${migrationsSourceDir}',f),path.join('${migrationsDestDir}',f));}"`,
+          ];
+        },
+      },
+    };
+
+    // Temporary one-time in-VPC Lambda for applying SQL migrations 001-006 (remove after migration)
+    const tempMigrationLogGroup = new logs.LogGroup(this, 'TempDatabaseMigrationLogGroup', {
+      logGroupName: `/aws/lambda/queuemitra-${envName}-temp-db-migration`,
+      retention: logs.RetentionDays.ONE_WEEK,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
+    const tempMigrationFunction = new nodejs.NodejsFunction(this, 'TempDatabaseMigrationFunction', {
+      functionName: `queuemitra-${envName}-temp-db-migration`,
+      description: 'TEMPORARY: One-time in-VPC PostgreSQL migration runner (remove after migrations 001-006)',
+      runtime: lambda.Runtime.NODEJS_22_X,
+      projectRoot: repoRoot,
+      depsLockFilePath,
+      entry: path.join(backendRoot, 'src/handlers/migration.ts'),
+      handler: 'handler',
+      bundling: migrationBundling,
+      timeout: cdk.Duration.minutes(2),
+      memorySize: 256,
+      logGroup: tempMigrationLogGroup,
+      vpc: this.databaseLambdaVpcConfig.vpc,
+      vpcSubnets: this.databaseLambdaVpcConfig.vpcSubnets,
+      securityGroups: this.databaseLambdaVpcConfig.securityGroups,
+      environment: {
+        NODE_ENV: isProd ? 'production' : 'development',
+        AWS_NODEJS_CONNECTION_REUSE_ENABLED: '1',
+        DATABASE_SECRET_ARN: this.database.secret?.secretArn ?? '',
+        DATABASE_SSL_CA_PATH: '/var/task/certs/rds-global-bundle.pem',
+        MIGRATIONS_DIR: '/var/task/migrations',
+      },
+    });
+
+    if (this.database.secret) {
+      tempMigrationFunction.addToRolePolicy(
+        new iam.PolicyStatement({
+          actions: ['secretsmanager:GetSecretValue'],
+          resources: [this.database.secret.secretArn],
+        })
+      );
+    }
+
+    // Temporary one-time in-VPC Lambda for bootstrapping the first ADMIN user in PostgreSQL (remove after bootstrap)
+    const tempAdminBootstrapLogGroup = new logs.LogGroup(this, 'TempAdminBootstrapLogGroup', {
+      logGroupName: `/aws/lambda/queuemitra-${envName}-temp-admin-bootstrap`,
+      retention: logs.RetentionDays.ONE_WEEK,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
+    const tempAdminBootstrapFunction = new nodejs.NodejsFunction(
+      this,
+      'TempAdminBootstrapFunction',
+      {
+        functionName: `queuemitra-${envName}-temp-admin-bootstrap`,
+        description:
+          'TEMPORARY: One-time in-VPC PostgreSQL initial ADMIN bootstrap runner (remove after bootstrap)',
+        runtime: lambda.Runtime.NODEJS_22_X,
+        projectRoot: repoRoot,
+        depsLockFilePath,
+        entry: path.join(backendRoot, 'src/handlers/bootstrapAdmin.ts'),
+        handler: 'handler',
+        bundling: dbBundling,
+        timeout: cdk.Duration.minutes(2),
+        memorySize: 256,
+        logGroup: tempAdminBootstrapLogGroup,
+        vpc: this.databaseLambdaVpcConfig.vpc,
+        vpcSubnets: this.databaseLambdaVpcConfig.vpcSubnets,
+        securityGroups: this.databaseLambdaVpcConfig.securityGroups,
+        environment: {
+          NODE_ENV: isProd ? 'production' : 'development',
+          AWS_NODEJS_CONNECTION_REUSE_ENABLED: '1',
+          DATABASE_SECRET_ARN: this.database.secret?.secretArn ?? '',
+          DATABASE_SSL_CA_PATH: '/var/task/certs/rds-global-bundle.pem',
+        },
+      }
+    );
+
+    if (this.database.secret) {
+      tempAdminBootstrapFunction.addToRolePolicy(
+        new iam.PolicyStatement({
+          actions: ['secretsmanager:GetSecretValue'],
+          resources: [this.database.secret.secretArn],
+        })
+      );
+    }
+
     this.accountFunction = createApiLambda('Account', 'account', 'src/handlers/account.ts');
     this.accountFunction.addToRolePolicy(
       new iam.PolicyStatement({
@@ -581,36 +682,45 @@ export class QueueMitraStack extends cdk.Stack {
     );
 
     // Public Account Routes (handled by non-VPC CognitoAdminFunction to reach Cognito without NAT/VPCE)
-    this.httpApi.addRoutes({
-      path: '/api/account/register',
-      methods: [apigwv2.HttpMethod.POST],
-      integration: cognitoAdminIntegration,
-    });
+    const throttledRoutes: apigwv2.HttpRoute[] = [];
+    throttledRoutes.push(
+      ...this.httpApi.addRoutes({
+        path: '/api/account/register',
+        methods: [apigwv2.HttpMethod.POST],
+        integration: cognitoAdminIntegration,
+      })
+    );
     this.httpApi.addRoutes({
       path: '/api/account/confirm',
       methods: [apigwv2.HttpMethod.POST],
       integration: cognitoAdminIntegration,
     });
-    this.httpApi.addRoutes({
-      path: '/api/account/login',
-      methods: [apigwv2.HttpMethod.POST],
-      integration: cognitoAdminIntegration,
-    });
+    throttledRoutes.push(
+      ...this.httpApi.addRoutes({
+        path: '/api/account/login',
+        methods: [apigwv2.HttpMethod.POST],
+        integration: cognitoAdminIntegration,
+      })
+    );
     this.httpApi.addRoutes({
       path: '/api/account/refresh',
       methods: [apigwv2.HttpMethod.POST],
       integration: cognitoAdminIntegration,
     });
-    this.httpApi.addRoutes({
-      path: '/api/account/forgot-password',
-      methods: [apigwv2.HttpMethod.POST],
-      integration: cognitoAdminIntegration,
-    });
-    this.httpApi.addRoutes({
-      path: '/api/account/reset-password',
-      methods: [apigwv2.HttpMethod.POST],
-      integration: cognitoAdminIntegration,
-    });
+    throttledRoutes.push(
+      ...this.httpApi.addRoutes({
+        path: '/api/account/forgot-password',
+        methods: [apigwv2.HttpMethod.POST],
+        integration: cognitoAdminIntegration,
+      })
+    );
+    throttledRoutes.push(
+      ...this.httpApi.addRoutes({
+        path: '/api/account/reset-password',
+        methods: [apigwv2.HttpMethod.POST],
+        integration: cognitoAdminIntegration,
+      })
+    );
     this.httpApi.addRoutes({
       path: '/api/account/logout',
       methods: [apigwv2.HttpMethod.POST],
@@ -811,16 +921,20 @@ export class QueueMitraStack extends cdk.Stack {
       methods: [apigwv2.HttpMethod.GET],
       integration: publicIntegration,
     });
-    this.httpApi.addRoutes({
-      path: '/api/public/weather',
-      methods: [apigwv2.HttpMethod.GET],
-      integration: weatherIntegration,
-    });
-    this.httpApi.addRoutes({
-      path: '/api/public/weather/arrival',
-      methods: [apigwv2.HttpMethod.POST],
-      integration: weatherIntegration,
-    });
+    throttledRoutes.push(
+      ...this.httpApi.addRoutes({
+        path: '/api/public/weather',
+        methods: [apigwv2.HttpMethod.GET],
+        integration: weatherIntegration,
+      })
+    );
+    throttledRoutes.push(
+      ...this.httpApi.addRoutes({
+        path: '/api/public/weather/arrival',
+        methods: [apigwv2.HttpMethod.POST],
+        integration: weatherIntegration,
+      })
+    );
 
     // Protected Citizen Token Booking Routes
     this.httpApi.addRoutes({
@@ -963,17 +1077,23 @@ export class QueueMitraStack extends cdk.Stack {
 
     const defaultStage = this.httpApi.defaultStage?.node.defaultChild as apigwv2.CfnStage | undefined;
     if (defaultStage) {
+      for (const route of throttledRoutes) {
+        const cfnRoute = route.node.defaultChild as apigwv2.CfnRoute | undefined;
+        if (cfnRoute) {
+          defaultStage.addDependency(cfnRoute);
+        }
+      }
       defaultStage.defaultRouteSettings = {
         throttlingBurstLimit: 100,
         throttlingRateLimit: 50,
       };
       defaultStage.routeSettings = {
-        'GET /api/public/weather': { throttlingBurstLimit: 30, throttlingRateLimit: 15 },
-        'POST /api/public/weather/arrival': { throttlingBurstLimit: 30, throttlingRateLimit: 15 },
-        'POST /api/account/login': { throttlingBurstLimit: 20, throttlingRateLimit: 10 },
-        'POST /api/account/register': { throttlingBurstLimit: 10, throttlingRateLimit: 5 },
-        'POST /api/account/forgot-password': { throttlingBurstLimit: 10, throttlingRateLimit: 5 },
-        'POST /api/account/reset-password': { throttlingBurstLimit: 10, throttlingRateLimit: 5 },
+        'GET /api/public/weather': { ThrottlingBurstLimit: 30, ThrottlingRateLimit: 15 },
+        'POST /api/public/weather/arrival': { ThrottlingBurstLimit: 30, ThrottlingRateLimit: 15 },
+        'POST /api/account/login': { ThrottlingBurstLimit: 20, ThrottlingRateLimit: 10 },
+        'POST /api/account/register': { ThrottlingBurstLimit: 10, ThrottlingRateLimit: 5 },
+        'POST /api/account/forgot-password': { ThrottlingBurstLimit: 10, ThrottlingRateLimit: 5 },
+        'POST /api/account/reset-password': { ThrottlingBurstLimit: 10, ThrottlingRateLimit: 5 },
       };
       defaultStage.accessLogSettings = {
         destinationArn: apiLogGroup.logGroupArn,
@@ -1118,6 +1238,16 @@ export class QueueMitraStack extends cdk.Stack {
     new cdk.CfnOutput(this, 'AmplifyDefaultDomain', {
       value: `https://main.${this.amplifyApp.attrDefaultDomain}`,
       description: 'Default HTTPS domain once a branch is connected/deployed in Amplify',
+    });
+
+    new cdk.CfnOutput(this, 'TempMigrationFunctionName', {
+      value: tempMigrationFunction.functionName,
+      description: 'TEMPORARY one-time database migration Lambda name (remove after migrations complete)',
+    });
+
+    new cdk.CfnOutput(this, 'TempAdminBootstrapFunctionName', {
+      value: tempAdminBootstrapFunction.functionName,
+      description: 'TEMPORARY one-time admin bootstrap Lambda name (remove after initial admin bootstrap)',
     });
   }
 }
