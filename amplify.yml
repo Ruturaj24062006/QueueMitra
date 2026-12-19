@@ -3,7 +3,7 @@ frontend:
   phases:
     preBuild:
       commands:
-        - npm ci
+        - npm --prefix frontend ci
     build:
       commands:
         - npm --prefix frontend run build
@@ -13,5 +13,4 @@ frontend:
       - '**/*'
   cache:
     paths:
-      - node_modules/**/*
       - frontend/node_modules/**/*
