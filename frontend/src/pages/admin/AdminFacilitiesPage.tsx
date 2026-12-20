@@ -103,7 +103,7 @@ export function AdminFacilitiesPage() {
             queueId: q.queueId,
             facilityId: fac?.id ?? '',
             facilityName: fac?.name ?? 'Demo Facility',
-            facilityCity: fac?.city ?? 'Shimla',
+            facilityCity: fac?.city ?? 'Nanded',
             serviceId: q.serviceId,
             serviceName: svc?.name ?? 'Service',
             queueDate: 'Today',

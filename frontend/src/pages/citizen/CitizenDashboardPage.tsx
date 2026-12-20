@@ -28,7 +28,7 @@ export function CitizenDashboardPage() {
   const { user, isDemoMode } = useAuth();
   const { state: demoState, getDemoArrivalRecommendation } = useDemo();
 
-  const [city, setCity] = useState('Shimla');
+  const [city, setCity] = useState('Nanded');
   const [tokens, setTokens] = useState<CitizenToken[]>([]);
   const [arrival, setArrival] = useState<ArrivalRecommendation | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
