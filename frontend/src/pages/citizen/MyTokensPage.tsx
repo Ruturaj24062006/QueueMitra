@@ -63,7 +63,8 @@ export function MyTokensPage() {
       try {
         const results = await Promise.all(
           activeIds.map(async (id) => {
-            const rec = await citizenService.getMyArrivalRecommendation(id);
+            const tok = list.find((t) => t.id === id);
+            const rec = await citizenService.getMyArrivalRecommendation(id, tok?.facilityCity);
             return [id, rec] as const;
           })
         );

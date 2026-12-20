@@ -65,7 +65,10 @@ export function CitizenDashboardPage() {
       const active = tokenList.find((t) => ACTIVE_STATUSES.has(t.status));
       if (active) {
         try {
-          const rec = await citizenService.getMyArrivalRecommendation(active.id);
+          const rec = await citizenService.getMyArrivalRecommendation(
+            active.id,
+            active.facilityCity
+          );
           setArrival(rec);
         } catch {
           setArrival(null);

@@ -21,6 +21,10 @@ export function buildOsmEmbedUrl(lat: number, lon: number): string {
   return `https://www.openstreetmap.org/export/embed.html?bbox=${minLon}%2C${minLat}%2C${maxLon}%2C${maxLat}&layer=mapnik&marker=${lat.toFixed(6)}%2C${lon.toFixed(6)}`;
 }
 
+export function buildGoogleMapsEmbedUrl(query: string): string {
+  return `https://maps.google.com/maps?q=${encodeURIComponent(query)}&t=&z=15&ie=UTF8&iwloc=&output=embed`;
+}
+
 export function buildGoogleMapsDirectionsUrl(params: {
   lat?: number | null;
   lon?: number | null;
@@ -161,6 +165,17 @@ export function FacilityLocationMap({
           <iframe
             title={`Map showing location of ${displayName}`}
             src={buildOsmEmbedUrl(lat, lon)}
+            className="h-52 w-full border-0"
+            loading="lazy"
+          />
+        </div>
+      ) : displayAddress || displayName ? (
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+          <iframe
+            title={`Map showing location of ${displayName}`}
+            src={buildGoogleMapsEmbedUrl(
+              displayAddress ? `${displayName}, ${displayAddress}` : displayName
+            )}
             className="h-52 w-full border-0"
             loading="lazy"
           />

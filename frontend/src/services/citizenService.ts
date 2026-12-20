@@ -80,10 +80,54 @@ export interface ArrivalRecommendation {
   };
 }
 
+const cityCoordsCache = new Map<string, { latitude: number; longitude: number }>();
+
+async function geocodeCityCoords(
+  city?: string
+): Promise<{ latitude: number; longitude: number } | null> {
+  const clean = city?.trim();
+  if (!clean) return null;
+  const cacheKey = clean.toLowerCase();
+  const cached = cityCoordsCache.get(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const res = await fetch(
+      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(clean)}&count=1&language=en&format=json`
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      results?: Array<{ latitude?: number; longitude?: number }>;
+    };
+    const first = data.results?.[0];
+    if (
+      first &&
+      typeof first.latitude === 'number' &&
+      typeof first.longitude === 'number'
+    ) {
+      const coords = { latitude: first.latitude, longitude: first.longitude };
+      cityCoordsCache.set(cacheKey, coords);
+      return coords;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function enrichArrivalWithWeather(
-  base: ArrivalRecommendation
+  base: ArrivalRecommendation,
+  fallbackCity?: string
 ): Promise<ArrivalRecommendation> {
-  const coords = base.facilityCoordinates;
+  let coords = base.facilityCoordinates;
+  if (
+    !coords ||
+    typeof coords.latitude !== 'number' ||
+    typeof coords.longitude !== 'number'
+  ) {
+    coords = (await geocodeCityCoords(fallbackCity)) ?? undefined;
+  }
+
   if (
     !coords ||
     typeof coords.latitude !== 'number' ||
@@ -101,7 +145,10 @@ export async function enrichArrivalWithWeather(
         longitude: coords.longitude,
       }
     );
-    return weatherRes.data.data;
+    return {
+      ...weatherRes.data.data,
+      facilityCoordinates: weatherRes.data.data.facilityCoordinates ?? coords ?? undefined,
+    };
   } catch {
     // Graceful fallback: return the original queue ETA with weatherAvailable: false
     return base;
@@ -159,10 +206,13 @@ export const citizenService = {
     return res.data.data;
   },
 
-  async getMyArrivalRecommendation(tokenId: string): Promise<ArrivalRecommendation> {
+  async getMyArrivalRecommendation(
+    tokenId: string,
+    fallbackCity?: string
+  ): Promise<ArrivalRecommendation> {
     const res = await apiClient.get<ApiEnvelope<ArrivalRecommendation>>(
       `/api/citizen/tokens/${tokenId}/arrival-recommendation`
     );
-    return enrichArrivalWithWeather(res.data.data);
+    return enrichArrivalWithWeather(res.data.data, fallbackCity);
   },
 };
