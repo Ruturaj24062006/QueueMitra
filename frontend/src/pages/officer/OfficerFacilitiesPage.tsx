@@ -274,6 +274,27 @@ export function OfficerFacilitiesPage() {
     }
   }
 
+  async function handleActivateService(serviceId: string) {
+    if (!selectedFacility || isDemoMode) return;
+    setError(null);
+    setSuccess(null);
+    setQueueActionBusy(serviceId);
+    try {
+      await facilityService.updateService(serviceId, { isActive: true });
+      try {
+        await queueService.openTodayQueue(serviceId);
+        setSuccess('Service activated and today’s queue opened.');
+      } catch {
+        setSuccess('Service activated.');
+      }
+      await loadFacilityConfig(selectedFacility);
+    } catch {
+      setError('Unable to activate service.');
+    } finally {
+      setQueueActionBusy(null);
+    }
+  }
+
   async function handleQuickQueueAction(
     serviceId: string,
     action: 'OPEN' | 'PAUSE' | 'RESUME' | 'CLOSE',
@@ -664,6 +685,16 @@ export function OfficerFacilitiesPage() {
                               Deactivate
                             </button>
                           </div>
+                        )}
+                        {!svc.isActive && !isDemoMode && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleActivateService(svc.id)}
+                            className="inline-flex min-h-[36px] items-center rounded-lg bg-teal-700 px-3 py-1 font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                          >
+                            {isBusy ? 'Starting...' : 'Activate & Start Service'}
+                          </button>
                         )}
                       </div>
                     );
