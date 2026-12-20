@@ -36,8 +36,10 @@ export function CitizenDashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
 
-  const loadDashboard = useCallback(async () => {
-    setLoading(true);
+  const loadDashboard = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+    }
     setError(null);
 
     if (isDemoMode) {
@@ -80,7 +82,28 @@ export function CitizenDashboardPage() {
 
   useEffect(() => {
     void loadDashboard();
-  }, [loadDashboard]);
+    if (isDemoMode) return;
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadDashboard(true);
+      }
+    }, 10_000);
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadDashboard(true);
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [loadDashboard, isDemoMode]);
 
   const activeToken = tokens.find((t) => ACTIVE_STATUSES.has(t.status));
   const recentHistory = tokens.filter((t) => !ACTIVE_STATUSES.has(t.status)).slice(0, 4);

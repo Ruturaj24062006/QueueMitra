@@ -11,6 +11,8 @@ import {
 } from '../../components/ui/SharedUI';
 import { FacilityQrCard } from '../../components/qr/FacilityQrCard';
 import { facilityService } from '../../services/facilityService';
+import { queueService } from '../../services/queueService';
+import type { QueueRecord } from '../../types/queue';
 import type {
   DayOfWeek,
   Facility,
@@ -54,6 +56,8 @@ export function OfficerFacilitiesPage() {
   const [facilities, setFacilities] = useState<Facility[]>([]);
   const [selectedFacility, setSelectedFacility] = useState<Facility | null>(null);
   const [services, setServices] = useState<FacilityServiceItem[]>([]);
+  const [serviceQueues, setServiceQueues] = useState<Record<string, QueueRecord | null>>({});
+  const [queueActionBusy, setQueueActionBusy] = useState<string | null>(null);
   const [hours, setHours] = useState<OperatingHourEntry[]>(defaultSchedule());
 
   const [loading, setLoading] = useState(true);
@@ -135,6 +139,24 @@ export function OfficerFacilitiesPage() {
       ]);
       setServices(svcList);
       setHours(hrList.length === 7 ? hrList : defaultSchedule());
+
+      const qEntries = await Promise.all(
+        svcList
+          .filter((s) => s.isActive)
+          .map(async (s) => {
+            try {
+              const res = await queueService.getTodayQueue(s.id);
+              return [s.id, res.queue] as const;
+            } catch {
+              return [s.id, null] as const;
+            }
+          })
+      );
+      const qMap: Record<string, QueueRecord | null> = {};
+      for (const [sid, q] of qEntries) {
+        qMap[sid] = q;
+      }
+      setServiceQueues(qMap);
     } catch {
       setError('Unable to load services or operating hours for this facility.');
     }
@@ -249,6 +271,40 @@ export function OfficerFacilitiesPage() {
       await loadFacilityConfig(selectedFacility);
     } catch {
       setError('Unable to deactivate service.');
+    }
+  }
+
+  async function handleQuickQueueAction(
+    serviceId: string,
+    action: 'OPEN' | 'PAUSE' | 'RESUME' | 'CLOSE',
+    queueId?: string
+  ) {
+    if (isDemoMode || !selectedFacility) return;
+    setError(null);
+    setSuccess(null);
+    setQueueActionBusy(serviceId);
+    try {
+      let updated: QueueRecord;
+      if (action === 'OPEN') {
+        updated = await queueService.openTodayQueue(serviceId);
+        setSuccess('Today’s queue opened. Citizens can now book tokens.');
+      } else if (action === 'PAUSE' && queueId) {
+        updated = await queueService.pauseQueue(queueId);
+        setSuccess('Queue paused.');
+      } else if (action === 'RESUME' && queueId) {
+        updated = await queueService.resumeQueue(queueId);
+        setSuccess('Queue resumed.');
+      } else if (action === 'CLOSE' && queueId) {
+        updated = await queueService.closeQueue(queueId);
+        setSuccess('Queue closed for today.');
+      } else {
+        return;
+      }
+      setServiceQueues((prev) => ({ ...prev, [serviceId]: updated }));
+    } catch {
+      setError('Unable to update queue status right now.');
+    } finally {
+      setQueueActionBusy(null);
     }
   }
 
@@ -520,30 +576,98 @@ export function OfficerFacilitiesPage() {
                 {services.length === 0 ? (
                   <p className="text-xs text-slate-500">No services configured yet.</p>
                 ) : (
-                  services.map((svc) => (
-                    <div
-                      key={svc.id}
-                      className="flex items-center justify-between rounded-xl border border-slate-200 bg-[#f8faf9] p-3 text-xs"
-                    >
-                      <div>
-                        <p className="font-semibold text-slate-900">{svc.name}</p>
-                        <p className="text-slate-600">
-                          {svc.averageServiceMinutes}m avg · Capacity {svc.dailyCapacity}/day ·{' '}
-                          {svc.isActive ? 'Active' : 'Inactive'}
-                        </p>
+                  services.map((svc) => {
+                    const q = serviceQueues[svc.id] ?? null;
+                    const qStatus = q ? q.status : 'CLOSED';
+                    const isBusy = queueActionBusy === svc.id;
+                    return (
+                      <div
+                        key={svc.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#f8faf9] p-3 text-xs"
+                      >
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <p className="font-semibold text-slate-900">{svc.name}</p>
+                            {svc.isActive && <StatusBadge status={qStatus} />}
+                          </div>
+                          <p className="text-slate-600">
+                            {svc.averageServiceMinutes}m avg · Capacity {svc.dailyCapacity}/day ·{' '}
+                            {svc.isActive ? 'Active' : 'Inactive'}
+                          </p>
+                        </div>
+                        {svc.isActive && !isDemoMode && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            {(!q || q.status === 'CLOSED') && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleQuickQueueAction(svc.id, 'OPEN')}
+                                className="inline-flex min-h-[36px] items-center rounded-lg bg-teal-700 px-3 py-1 font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                              >
+                                {isBusy ? 'Updating...' : 'Open Queue'}
+                              </button>
+                            )}
+                            {q?.status === 'OPEN' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void handleQuickQueueAction(svc.id, 'PAUSE', q.id)
+                                  }
+                                  className="inline-flex min-h-[36px] items-center rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                                >
+                                  Pause
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void handleQuickQueueAction(svc.id, 'CLOSE', q.id)
+                                  }
+                                  className="inline-flex min-h-[36px] items-center rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                                >
+                                  Close
+                                </button>
+                              </>
+                            )}
+                            {q?.status === 'PAUSED' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void handleQuickQueueAction(svc.id, 'RESUME', q.id)
+                                  }
+                                  className="inline-flex min-h-[36px] items-center rounded-lg bg-teal-700 px-3 py-1 font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                                >
+                                  Resume
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void handleQuickQueueAction(svc.id, 'CLOSE', q.id)
+                                  }
+                                  className="inline-flex min-h-[36px] items-center rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                                >
+                                  Close
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void handleDeactivateService(svc.id)}
+                              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-rose-300 px-2.5 py-1 text-rose-700 hover:bg-rose-50"
+                            >
+                              <PowerOff className="h-3.5 w-3.5" />
+                              Deactivate
+                            </button>
+                          </div>
+                        )}
                       </div>
-                      {svc.isActive && !isDemoMode && (
-                        <button
-                          type="button"
-                          onClick={() => void handleDeactivateService(svc.id)}
-                          className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-rose-300 px-2.5 py-1 text-rose-700 hover:bg-rose-50"
-                        >
-                          <PowerOff className="h-3.5 w-3.5" />
-                          Deactivate
-                        </button>
-                      )}
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </section>

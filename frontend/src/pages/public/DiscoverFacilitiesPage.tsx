@@ -93,8 +93,10 @@ export function DiscoverFacilitiesPage() {
   const qrFacilityId = searchParams.get('facilityId');
   const qrServiceId = searchParams.get('serviceId');
 
-  const loadFacilities = useCallback(async () => {
-    setLoading(true);
+  const loadFacilities = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+    }
     setError(null);
 
     if (isDemoMode) {
@@ -125,6 +127,10 @@ export function DiscoverFacilitiesPage() {
         facilityService.listPublicCategories().catch(() => []),
       ]);
       setFacilities(res.facilities);
+      setSelected((prev) => {
+        if (!prev) return prev;
+        return res.facilities.find((f) => f.id === prev.id) ?? prev;
+      });
       if (cats.length > 0) {
         setDynamicCategories([
           { value: '', label: 'All Categories' },
@@ -141,6 +147,50 @@ export function DiscoverFacilitiesPage() {
   useEffect(() => {
     void loadFacilities();
   }, [loadFacilities]);
+
+  useEffect(() => {
+    if (isDemoMode) return;
+
+    const refreshLive = () => {
+      if (document.visibilityState !== 'visible') return;
+      void loadFacilities(true);
+      if (selected) {
+        void (async () => {
+          try {
+            const svcList = await facilityService.listPublicFacilityServices(selected.id);
+            setServices(svcList);
+            const queueEntries = await Promise.all(
+              svcList.map(async (svc) => {
+                try {
+                  const q = await citizenService.getPublicQueueToday(svc.id);
+                  return [svc.id, q] as const;
+                } catch {
+                  return null;
+                }
+              })
+            );
+            const map: Record<string, PublicQueueAvailability> = {};
+            for (const entry of queueEntries) {
+              if (entry) map[entry[0]] = entry[1];
+            }
+            setAvailability(map);
+          } catch {
+            // Keep existing availability on transient poll failure
+          }
+        })();
+      }
+    };
+
+    const timer = window.setInterval(refreshLive, 5_000);
+    window.addEventListener('focus', refreshLive);
+    document.addEventListener('visibilitychange', refreshLive);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshLive);
+      document.removeEventListener('visibilitychange', refreshLive);
+    };
+  }, [loadFacilities, selected, isDemoMode]);
 
   useEffect(() => {
     if (!qrFacilityId || facilities.length === 0) return;
