@@ -302,6 +302,12 @@ export async function openTodayQueue(
     );
 
     const queue = mapQueueRow(inserted.rows[0]);
+    if (svc.facility_id) {
+      await client.query(
+        `UPDATE facilities SET operating_status = 'OPEN', updated_at = NOW() WHERE id = $1 AND operating_status <> 'OPEN'`,
+        [svc.facility_id]
+      );
+    }
     await writeQueueAuditLog(client, officerUserId, 'QUEUE_OPENED', 'QUEUE', queue.id, {
       serviceId,
       queueDate: businessDate,
@@ -406,6 +412,12 @@ export async function resumeQueue(
     const updated = await client.query<QueueRow>(
       `UPDATE queues SET status = 'OPEN', updated_at = NOW() WHERE id = $1 RETURNING *`,
       [queueId]
+    );
+
+    await client.query(
+      `UPDATE facilities SET operating_status = 'OPEN', updated_at = NOW()
+       WHERE id = (SELECT facility_id FROM services WHERE id = $1) AND operating_status <> 'OPEN'`,
+      [queue.service_id]
     );
 
     await writeQueueAuditLog(client, officerUserId, 'QUEUE_RESUMED', 'QUEUE', queueId, {});

@@ -283,6 +283,7 @@ export async function approveFacility(
       `
       UPDATE facilities
       SET approval_status = 'APPROVED',
+          operating_status = 'OPEN',
           approved_by = $2,
           approved_at = NOW(),
           rejection_reason = NULL,

@@ -488,7 +488,14 @@ export function DiscoverFacilitiesPage() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <h2 className="font-semibold text-slate-900">{facility.name}</h2>
-                  <StatusBadge status={facility.operatingStatus} />
+                  <StatusBadge
+                    status={
+                      selected?.id === facility.id &&
+                      services.some((s) => availability[s.id]?.status === 'OPEN')
+                        ? 'OPEN'
+                        : facility.operatingStatus
+                    }
+                  />
                 </div>
                 <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
                   <MapPin className="h-3.5 w-3.5 text-teal-700" />
